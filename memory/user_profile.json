@@ -1,0 +1,17 @@
+{
+    "budget_style": "budget",
+    "favorite_destinations": [
+        "Japan",
+        "Tokyo",
+        "Kyoto",
+        "Osaka"
+    ],
+    "food_preferences": [
+        "local",
+        "sushi",
+        "ramen"
+    ],
+    "preferred_transport": "train",
+    "climate_preference": "cold",
+    "travel_style": "backpacker"
+}

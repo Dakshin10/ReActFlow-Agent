@@ -4,6 +4,7 @@ load_dotenv()
 
 from langchain_groq import ChatGroq
 from langchain_core.prompts import ChatPromptTemplate
+
 from pydantic import BaseModel, Field
 
 # ---------------------------------------------------
@@ -12,13 +13,15 @@ from pydantic import BaseModel, Field
 
 llm = ChatGroq(
 
-    model="llama-3.3-70b-versatile",
+    model="llama-3.1-8b-instant",
 
-    temperature=0
+    temperature=0,
+
+    max_retries=6
 )
 
 # ---------------------------------------------------
-# STRUCTURED OUTPUT
+# OUTPUT SCHEMA
 # ---------------------------------------------------
 
 class TravelPlan(BaseModel):
@@ -31,7 +34,7 @@ class TravelPlan(BaseModel):
     )
 
 # ---------------------------------------------------
-# STRUCTURED LLM
+# STRUCTURED OUTPUT
 # ---------------------------------------------------
 
 structured_llm = llm.with_structured_output(
@@ -52,7 +55,7 @@ planner_prompt = ChatPromptTemplate.from_messages([
         """
 You are an expert AI planning agent.
 
-Break the travel request into smaller tasks.
+Break down travel requests into smaller tasks.
 
 Only generate task lists.
 """

@@ -1,24 +1,36 @@
 from langchain_tavily import TavilySearch
+
 from langchain.tools import tool
 
+# ---------------------------------------------------
+# TAVILY TOOL
+# ---------------------------------------------------
+
 tavily = TavilySearch(
+
     max_results=5
 )
 
+# ---------------------------------------------------
+# SEARCH TOOL
+# ---------------------------------------------------
+
 @tool
-def tavily_search(query: str, topic: str = "general"):
+def tavily_search(
+
+    query: str,
+
+    topic: str = "general"
+):
+
     """
-    Search the web using Tavily Search API.
-    Useful for:
-    - travel research
-    - weather
-    - tourist attractions
-    - current information
+    Search the web using Tavily.
     """
 
     results = tavily.invoke({
 
         "query": query,
+
         "topic": topic
     })
 

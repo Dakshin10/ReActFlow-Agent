@@ -3,6 +3,7 @@ from dotenv import load_dotenv
 load_dotenv()
 
 from langchain_groq import ChatGroq
+
 from langchain_core.prompts import ChatPromptTemplate
 
 # ---------------------------------------------------
@@ -13,7 +14,9 @@ llm = ChatGroq(
 
     model="llama-3.3-70b-versatile",
 
-    temperature=0.3
+    temperature=0.3,
+
+    max_retries=6
 )
 
 # ---------------------------------------------------
@@ -27,17 +30,30 @@ summarizer_prompt = ChatPromptTemplate.from_messages([
         "system",
 
         """
-You are an expert AI travel assistant.
+You are an elite AI travel assistant.
 
-Create a structured travel report using the research findings.
+Your responsibilities:
+- combine research findings
+- use previous memories
+- personalize recommendations
+- create structured travel reports
+- include trustworthy citations
 
-Include:
-- Weather
-- Attractions
-- Budget
-- Food
-- Transportation
-- Clothing Recommendations
+Your report must include:
+
+# Overview
+# Weather
+# Attractions
+# Food
+# Budget
+# Transportation
+# Clothing Recommendations
+# Personalized Recommendations
+# Travel Tips
+# Detailed Itinerary
+# Sources
+
+Always format professionally using markdown.
 """
     ),
 
@@ -53,6 +69,18 @@ User Request:
 Research Findings:
 
 {research_data}
+
+Previous Memories:
+
+{memories}
+
+Generated Itinerary:
+
+{itinerary}
+
+Sources:
+
+{sources}
 """
     )
 ])
