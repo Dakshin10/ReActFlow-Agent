@@ -1,0 +1,9 @@
+gradio
+langchain
+langgraph
+langchain-groq
+langchain-community
+langchain-core
+langchain-tavily
+tavily-python
+python-dotenv
