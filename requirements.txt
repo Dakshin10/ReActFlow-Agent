@@ -17,6 +17,7 @@ google-search-results
 
 beautifulsoup4
 requests
+httpx
 
 chromadb
 langchain-chroma
@@ -29,3 +30,9 @@ geopy
 pydantic
 
 rank-bm25
+
+# Phase 3 MCP dependencies
+fastmcp
+mcp
+tenacity
+nest-asyncio

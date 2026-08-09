@@ -30,6 +30,7 @@ from unittest.mock import MagicMock
 os.environ.setdefault("GROQ_API_KEY", "test-dummy-key-for-unit-tests")
 os.environ.setdefault("TAVILY_API_KEY", "test-dummy-tavily-key")
 os.environ.setdefault("SERPAPI_API_KEY", "test-dummy-serpapi-key")
+os.environ["LANGCHAIN_TRACING_V2"] = "false"
 
 
 # ---------------------------------------------------------------------------

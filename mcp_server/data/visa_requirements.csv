@@ -1,0 +1,126 @@
+passport_country,destination_country,requirement,visa_on_arrival,e_visa,notes
+India,United States,visa_required,false,false,B1/B2 visa required; apply at US consulate
+India,United Kingdom,visa_required,false,false,Standard visitor visa required
+India,France,visa_required,false,false,Schengen visa required
+India,Germany,visa_required,false,false,Schengen visa required
+India,Spain,visa_required,false,false,Schengen visa required
+India,Italy,visa_required,false,false,Schengen visa required
+India,Japan,visa_required,false,false,Tourist visa required; apply at Japanese consulate
+India,Australia,visa_required,false,true,eVisitor or ETA required; apply online
+India,Canada,visa_required,false,true,eTA required if flying; visa required otherwise
+India,Singapore,visa_free,false,false,30 days visa-free for tourism
+India,Thailand,visa_on_arrival,true,true,Visa on arrival or e-Visa available; 30 days
+India,Malaysia,visa_free,false,false,30 days visa-free for tourism
+India,Sri Lanka,visa_on_arrival,true,true,ETA required online; 30 days
+India,Nepal,visa_free,false,false,No visa required; special permit for some areas
+India,Bhutan,visa_required,false,false,Special Bhutan visa + daily sustainable development fee
+India,Maldives,visa_on_arrival,true,false,30-day visa on arrival; no fee
+India,Dubai (UAE),visa_on_arrival,true,true,Visa on arrival for 30 days or e-Visa
+India,Turkey,e_visa,false,true,e-Visa required online; 30 days
+India,Russia,visa_required,false,false,Tourist visa required; 30-day single entry
+India,China,visa_required,false,false,L-type tourist visa required
+India,South Korea,visa_required,false,false,Tourist visa required
+India,Vietnam,visa_on_arrival,true,true,e-Visa or visa on arrival; 30/90 days
+India,Indonesia,visa_free,false,false,30 days visa-free for tourism
+India,Philippines,visa_free,false,false,30 days visa-free; extendable
+India,Switzerland,visa_required,false,false,Schengen visa required
+India,Netherlands,visa_required,false,false,Schengen visa required
+India,Portugal,visa_required,false,false,Schengen visa required
+India,Greece,visa_required,false,false,Schengen visa required
+India,Czech Republic,visa_required,false,false,Schengen visa required
+India,New Zealand,visa_required,false,true,NZeTA required online
+India,South Africa,visa_required,false,false,Tourist visa required; apply at SA consulate
+India,Kenya,e_visa,false,true,e-Visa required; 90 days single entry
+India,Tanzania,visa_on_arrival,true,true,Visa on arrival or online; 90 days
+India,Egypt,visa_on_arrival,true,true,Visa on arrival or e-Visa; 30 days
+India,Morocco,visa_required,false,false,Tourist visa required for most Indians
+India,Ethiopia,e_visa,false,true,e-Visa required; 30 days single entry
+India,Brazil,visa_required,false,false,Tourist visa required; apply at Brazilian consulate
+India,Argentina,visa_required,false,false,Tourist visa required for Indians
+India,Mexico,visa_required,false,false,Tourist visa required
+India,Peru,visa_required,false,false,Tourist visa required
+India,Jordan,visa_on_arrival,true,true,Visa on arrival or Jordan Pass online
+India,Oman,visa_on_arrival,true,true,Visa on arrival at airports
+India,Qatar,visa_free,false,false,30 days visa-free for tourism
+India,Bahrain,visa_on_arrival,true,true,Visa on arrival or e-Visa
+India,Kuwait,visa_required,false,false,Tourist visa required
+India,Saudi Arabia,e_visa,false,true,Tourist e-Visa (introduced 2019); 90 days
+India,Iran,visa_on_arrival,true,false,Visa on arrival available at most airports; 30 days
+India,Cambodia,e_visa,false,true,e-Visa or visa on arrival; 30 days
+India,Laos,visa_on_arrival,true,true,Visa on arrival or e-Visa; 30 days
+India,Myanmar,e_visa,false,true,e-Visa required; 28 days tourist
+India,Georgia,visa_free,false,false,1 year visa-free for tourism
+India,Armenia,visa_free,false,false,180 days visa-free
+India,Azerbaijan,e_visa,false,true,ASAN e-Visa; 30 days
+India,Kazakhstan,visa_free,false,false,14 days visa-free
+India,Uzbekistan,visa_free,false,false,30 days visa-free
+India,Rwanda,visa_on_arrival,true,true,Visa on arrival or e-Visa; 30 days
+India,Seychelles,visa_free,false,false,30 days visa-free; Visitor's Permit on arrival
+India,Mauritius,visa_free,false,false,90 days visa-free for tourism
+India,Zimbabwe,visa_on_arrival,true,false,KAZA UNIVISA or single-entry visa on arrival
+India,Zambia,visa_on_arrival,true,false,Visa on arrival; 30 days
+United States,India,e_visa,false,true,e-Visa or regular visa on arrival; 60 days
+United States,United Kingdom,visa_free,false,false,6 months visa-free; no eTA needed
+United States,France,visa_free,false,false,90 days visa-free (Schengen)
+United States,Germany,visa_free,false,false,90 days visa-free (Schengen)
+United States,Japan,visa_free,false,false,90 days visa-free for tourism
+United States,Australia,visa_required,false,true,ETA required (AUS$20); apply online
+United States,New Zealand,visa_required,false,true,NZeTA required (NZD$23)
+United States,Canada,visa_free,false,false,180 days visa-free
+United States,Mexico,visa_free,false,false,180 days visa-free
+United States,Brazil,visa_free,false,false,90 days visa-free (reciprocity agreement 2024)
+United States,China,visa_required,false,false,L-type tourist visa required
+United States,Russia,visa_required,false,false,Tourist visa required; relations strained 2024
+United States,South Korea,visa_free,false,false,90 days visa-free (K-ETA may be required)
+United States,Thailand,visa_free,false,false,30 days visa-free for US passport
+United States,Singapore,visa_free,false,false,90 days visa-free
+United States,Dubai (UAE),visa_free,false,false,30 days visa-free on arrival
+United States,Turkey,visa_required,false,true,e-Visa required online; 90 days
+United States,Morocco,visa_free,false,false,90 days visa-free
+United States,South Africa,visa_free,false,false,90 days visa-free
+United Kingdom,India,e_visa,false,true,e-Visa available; 60/180 days
+United Kingdom,United States,visa_free,false,false,90 days visa-free (ESTA required; USD$21)
+United Kingdom,Australia,visa_required,false,true,ETA or eVisitor required
+United Kingdom,Canada,visa_free,false,true,eTA required for flights (CAD$7)
+United Kingdom,Japan,visa_free,false,false,90 days visa-free
+United Kingdom,Thailand,visa_free,false,false,30 days visa-free
+United Kingdom,Dubai (UAE),visa_free,false,false,30 days visa-free on arrival
+United Kingdom,France,visa_free,false,false,EU membership ended; 90/180 days
+United Kingdom,Germany,visa_free,false,false,90/180 days visa-free
+United Kingdom,Spain,visa_free,false,false,90/180 days visa-free
+United Kingdom,Italy,visa_free,false,false,90/180 days visa-free
+European Union,United States,visa_free,false,false,90 days visa-free (ESTA required)
+European Union,Canada,visa_free,false,true,eTA required for flights
+European Union,Japan,visa_free,false,false,90 days visa-free
+European Union,Australia,visa_required,false,true,eVisitor required (free)
+European Union,New Zealand,visa_required,false,true,NZeTA required
+European Union,Singapore,visa_free,false,false,30-90 days visa-free depending on passport
+European Union,India,e_visa,false,true,e-Visa available; 60/180 days
+Australia,India,e_visa,false,true,e-Visa or regular tourist visa; 60 days
+Australia,United States,visa_free,false,false,90 days visa-free (ESTA required)
+Australia,Japan,visa_free,false,false,90 days visa-free
+Australia,Thailand,visa_free,false,false,30 days visa-free
+Australia,Singapore,visa_free,false,false,30 days visa-free
+Australia,New Zealand,visa_free,false,false,Indefinite stay allowed (special arrangement)
+Canada,India,e_visa,false,true,e-Visa available; 60/180 days
+Canada,United States,visa_free,false,false,180 days visa-free
+Canada,Mexico,visa_free,false,false,180 days visa-free; eTA not needed land/sea
+Canada,United Kingdom,visa_free,false,true,eTA required for flights
+Canada,France,visa_free,false,false,90 days visa-free (Schengen)
+Canada,Japan,visa_free,false,false,90 days visa-free
+Japan,India,e_visa,false,true,e-Visa available; 60 days
+Japan,United States,visa_free,false,false,90 days visa-free
+Japan,United Kingdom,visa_free,false,false,6 months visa-free
+Japan,Australia,visa_free,false,false,90 days visa-free
+Japan,France,visa_free,false,false,90 days visa-free (Schengen)
+Japan,South Korea,visa_free,false,false,90 days visa-free
+Japan,China,visa_required,false,false,Tourist visa required; some exemptions
+Japan,Thailand,visa_free,false,false,30 days visa-free
+Japan,Singapore,visa_free,false,false,90 days visa-free
+China,India,visa_required,false,false,Tourist visa required; relations normalized 2024
+China,United States,visa_required,false,false,B2 tourist visa; 10-year multiple entry common
+China,United Kingdom,visa_required,false,false,Tourist visa required; 6-month validity
+China,Japan,visa_required,false,false,Tourist visa required
+China,Australia,visa_required,false,false,Tourist visa required
+China,France,visa_free,false,false,15 days visa-free for tourism (2024 policy)
+China,Germany,visa_free,false,false,15 days visa-free for tourism (2024 policy)
