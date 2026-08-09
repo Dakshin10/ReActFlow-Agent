@@ -1,10 +1,11 @@
 """
 schemas/user_profile.py
 -----------------------
-Schema models for User Traveler Profile, including explicit and inferred sources.
+Schema models for User Traveler Profile, including explicit and inferred sources,
+and hard constraints vs soft preferences split.
 """
 
-from typing import Literal
+from typing import Any, Literal
 from pydantic import BaseModel, Field
 
 
@@ -48,4 +49,15 @@ class UserProfile(BaseModel):
     profile_source: dict[str, Literal["explicit", "inferred"]] = Field(
         default_factory=dict,
         description="Tracks whether each profile field was explicitly stated by user text or inferred from reference photos"
+    )
+
+    # Phase 8 Hard vs Soft Constraints Split
+    hard_constraints: dict[str, Any] = Field(
+        default_factory=dict,
+        description="Non-negotiable hard constraints (e.g. {'max_budget': 100000, 'dietary': ['vegetarian'], 'banned_transport': ['flight']})"
+    )
+
+    soft_preferences: dict[str, Any] = Field(
+        default_factory=dict,
+        description="Nice-to-have soft preferences (e.g. {'pace': 'relaxed', 'hotel_style': 'boutique'})"
     )

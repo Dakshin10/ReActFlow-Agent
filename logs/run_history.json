@@ -78,5 +78,47 @@
     "critic_revisions_used": false,
     "itinerary_word_count": 4,
     "pct_findings_flagged_low_confidence": 0.0
+  },
+  {
+    "timestamp": "2026-08-09T17:23:00.915334+00:00",
+    "query": "Trip to Europe via Frankfurt",
+    "complexity": "standard",
+    "total_cost_usd": 0.00134,
+    "total_latency_s": 4.5,
+    "agents_invoked_count": 6,
+    "agents_invoked": [
+      "Profile",
+      "Research",
+      "Intake",
+      "Itinerary",
+      "Merge",
+      "Memory"
+    ],
+    "retries_used": 0,
+    "replan_used": false,
+    "critic_revisions_used": false,
+    "itinerary_word_count": 4,
+    "pct_findings_flagged_low_confidence": 0.0
+  },
+  {
+    "timestamp": "2026-08-09T17:23:57.354323+00:00",
+    "query": "Trip to Europe via Frankfurt",
+    "complexity": "standard",
+    "total_cost_usd": 0.00134,
+    "total_latency_s": 4.5,
+    "agents_invoked_count": 6,
+    "agents_invoked": [
+      "Merge",
+      "Profile",
+      "Itinerary",
+      "Intake",
+      "Research",
+      "Memory"
+    ],
+    "retries_used": 0,
+    "replan_used": false,
+    "critic_revisions_used": false,
+    "itinerary_word_count": 4,
+    "pct_findings_flagged_low_confidence": 0.0
   }
 ]

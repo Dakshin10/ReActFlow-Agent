@@ -44,7 +44,11 @@ def make_pipeline_html(current_node, completed_nodes):
 # SUPERVISOR NOTICE
 # ---------------------------------------------------
 
-def make_status_notice(decision, feedback, retry_count, is_paused=False):
+from agents.profile_agent import record_feedback
+
+def make_status_notice(decision, feedback, retry_count, is_paused=False, is_clarification=False):
+    if is_clarification:
+        return """<div class="notice notice-warn">💬 <strong>Missing Critical Fields</strong> — Please provide details to continue planning.</div>"""
     if is_paused:
         return """<div class="notice notice-warn">🛡️ <strong>Human-in-the-Loop Review Required</strong> — Critical travel facts flagged below. Review and confirm to resume pipeline.</div>"""
     if not decision:
@@ -273,11 +277,20 @@ def run_travel_agent(user_query, user_images=None, thread_id_val=None, resume_in
             if isinstance(event, tuple) and len(event) == 2 and event[0] == "__interrupt__":
                 interrupt_data = event[1][0].value if hasattr(event[1][0], "value") else event[1][0]
                 flagged = interrupt_data.get("flagged_items", []) if isinstance(interrupt_data, dict) else []
+                question_text = interrupt_data.get("question_text", "") if isinstance(interrupt_data, dict) else ""
 
                 state["is_paused"] = True
-                state["current_node"] = "human_review"
                 state["flagged_items"] = flagged
-                state["logs"].append(f"🛡️ Safety Escalation Triggered: Paused for human review of {len(flagged)} critical facts.")
+
+                if question_text:
+                    state["current_node"] = "clarification"
+                    state["is_clarification"] = True
+                    state["logs"].append(f"💬 Ambiguity Clarification Required: {question_text}")
+                else:
+                    state["current_node"] = "human_review"
+                    state["is_clarification"] = False
+                    state["logs"].append(f"🛡️ Safety Escalation Triggered: Paused for human review of {len(flagged)} critical facts.")
+
                 yield emit()
                 return
 
@@ -286,7 +299,10 @@ def run_travel_agent(user_query, user_images=None, thread_id_val=None, resume_in
                     if "agent_logs" in node_output:
                         state["logs"].extend(node_output["agent_logs"])
 
-                    if node_name == "planner":
+                    if node_name == "intake":
+                        state["completed_nodes"].add("intake")
+                        state["current_node"] = "planner"
+                    elif node_name == "planner":
                         state["tasks"] = node_output.get("tasks", [])
                         state["completed_nodes"].add("planner")
                         state["current_node"] = "memory"

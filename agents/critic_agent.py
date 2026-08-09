@@ -17,8 +17,7 @@ class CriticDecision(BaseModel):
 
     satisfies_profile: bool = Field(
         description=(
-            "True if the itinerary adequately addresses the user's stated preferences "
-            "(travel style, food preferences, budget style, transport preferences, etc.)."
+            "True if the itinerary adequately addresses the user's hard constraints and soft preferences."
         )
     )
 
@@ -26,17 +25,14 @@ class CriticDecision(BaseModel):
         default_factory=list,
         description=(
             "List of specific elements missing or inadequately covered in the itinerary, "
-            "based on the user profile and research findings. "
-            "Example: ['no hiking day despite hiking preference', "
-            "'budget not aligned with mid-range style', "
-            "'no local food recommendations despite food preference']"
+            "categorized by hard constraint violations vs soft preference misses."
         )
     )
 
     verdict: Literal["pass", "revise"] = Field(
         description=(
-            "'pass'   — itinerary satisfies profile and research quality bar.\n"
-            "'revise' — itinerary is missing key elements; revision needed."
+            "'pass'   — all hard constraints met; minor soft preference misses allowed.\n"
+            "'revise' — ANY hard constraint is violated (e.g. dietary violation, budget breach, banned transport)."
         )
     )
 
@@ -66,15 +62,10 @@ critic_prompt = ChatPromptTemplate.from_messages([
         """You are an elite AI travel critic and quality reviewer.
 
 Your job:
-- Compare the generated itinerary against the user's travel profile and research findings.
-- Identify any missing elements, mismatches, or gaps.
-- Return a verdict of 'pass' if the itinerary is satisfactory, or 'revise' if improvements are needed.
-
-Be constructive and specific. List concrete missing_elements only if they are clearly important
-based on the user's profile (budget style, travel style, food preferences, transport preferences).
-
-If the itinerary is generally good but has minor gaps, return 'pass' with those gaps noted in missing_elements.
-Only return 'revise' for significant, impactful omissions.
+- Compare the generated itinerary against the user's hard_constraints (non-negotiables) and soft_preferences (nice-to-haves).
+- STRICT RULE FOR VERDICT:
+  - If ANY hard_constraint is violated (e.g. dietary restriction ignored, max budget breached, banned transport used, destination missed): verdict MUST be 'revise'.
+  - If hard_constraints are ALL satisfied, but some soft_preferences are missed: verdict SHOULD BE 'pass', and list the missed soft preferences in missing_elements.
 """,
     ),
     (
@@ -82,7 +73,7 @@ Only return 'revise' for significant, impactful omissions.
         """User Travel Query:
 {user_query}
 
-User Profile:
+User Profile (including hard_constraints & soft_preferences):
 {user_profile}
 
 Research Findings:
@@ -91,7 +82,7 @@ Research Findings:
 Generated Itinerary:
 {itinerary}
 
-Evaluate the itinerary against the user profile and research findings.
+Evaluate the itinerary against hard constraints and soft preferences.
 """,
     ),
 ])

@@ -17,6 +17,7 @@ from unittest.mock import patch
 
 from schemas.research_schema import FindingConfidence, ResearchResult
 from schemas.user_profile import UserProfile
+from agents.intake_agent import TripConstraints
 from agents.research_agent import compute_finding_confidence
 from graph.workflow import workflow
 from langgraph.types import Command
@@ -123,6 +124,13 @@ class TestHITLInterruptionAndResume:
         )
 
         empty_profile = UserProfile()
+        dummy_intake = TripConstraints(
+            destination="Europe",
+            start_date="2026-12-01",
+            num_travelers=1,
+            budget_amount=100000.0,
+            ambiguous_fields=[],
+        )
 
         initial_state = {
             "user_query": "Trip to Europe via Frankfurt",
@@ -153,7 +161,8 @@ class TestHITLInterruptionAndResume:
             itin_called[0] = True
             return DummyItin()
 
-        with patch("graph.workflow.planner_agent") as mock_planner, \
+        with patch("graph.workflow.run_intake_agent", return_value=dummy_intake), \
+             patch("graph.workflow.planner_agent") as mock_planner, \
              patch("graph.workflow.orchestrator_agent") as mock_orch, \
              patch("graph.workflow.profile_agent") as mock_prof, \
              patch("graph.workflow.load_profile", return_value=empty_profile), \

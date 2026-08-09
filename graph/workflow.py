@@ -13,6 +13,7 @@ from agents.itinerary_agent import itinerary_agent
 from agents.profile_agent import profile_agent
 from agents.critic_agent import critic_agent
 from agents.vision_agent import run_vision_agent
+from agents.intake_agent import run_intake_agent
 
 from memory.rag_memory import (
     save_memory,
@@ -66,9 +67,83 @@ class GraphState(TypedDict):
     # --- Multimodal fields (Phase 6 upgrade) ---
     uploaded_images: list           # List of uploaded image file paths or base64 data URLs
 
+    # --- Intake & Constraint fields (Phase 8 upgrade) ---
+    trip_constraints: dict          # Extracted TripConstraints dict
+    critical_ambiguous_fields: list # List of missing critical fields requiring clarification
+
 
 class ResearchState(TypedDict):
     task: str
+
+# ---------------------------------------------------
+# INTAKE NODE & CLARIFICATION (Phase 8 Upgrade)
+# ---------------------------------------------------
+
+def intake_node(state):
+    constraints = run_intake_agent(state["user_query"])
+    constraints_dict = constraints.model_dump() if hasattr(constraints, "model_dump") else constraints.dict()
+
+    ambiguous = constraints_dict.get("ambiguous_fields", [])
+    critical_ambiguous = [
+        f for f in ambiguous
+        if f in {"destination", "start_date", "num_travelers", "budget_amount"}
+    ]
+
+    return {
+        "trip_constraints": constraints_dict,
+        "critical_ambiguous_fields": critical_ambiguous,
+        "agent_logs": [
+            f"📋 Intake Agent extracted trip constraints (critical ambiguous: {critical_ambiguous or 'none'})."
+        ],
+    }
+
+
+def clarification_router(state):
+    critical = state.get("critical_ambiguous_fields", [])
+    if critical:
+        return "clarification"
+    return "planner"
+
+
+def clarification_node(state):
+    critical_fields = state.get("critical_ambiguous_fields", [])
+    questions = []
+    if "destination" in critical_fields:
+        questions.append("Where would you like to travel for your trip?")
+    if "budget_amount" in critical_fields:
+        questions.append("What is your total approximate budget for this trip (and currency)?")
+    if "start_date" in critical_fields:
+        questions.append("When do you plan to start your trip or in which month?")
+    if "num_travelers" in critical_fields:
+        questions.append("How many travelers will be going on this trip?")
+
+    question_text = " ".join(questions) or "Please specify your trip destination and budget."
+
+    # LangGraph interrupt — pauses execution for user input
+    resumption_data = interrupt({
+        "clarification_questions": questions,
+        "question_text": question_text,
+        "critical_fields": critical_fields,
+    })
+
+    user_answer = ""
+    if isinstance(resumption_data, dict):
+        user_answer = resumption_data.get("user_answer", "")
+    elif isinstance(resumption_data, str):
+        user_answer = resumption_data
+
+    updated_query = state["user_query"]
+    if user_answer:
+        updated_query += f"\nClarification: {user_answer}"
+
+    return {
+        "user_query": updated_query,
+        "critical_ambiguous_fields": [],  # Clear after user response
+        "agent_logs": [
+            f"💬 Clarification Node received user response: '{user_answer}'."
+        ],
+    }
+
 
 # ---------------------------------------------------
 # PLANNER NODE
@@ -828,6 +903,8 @@ graph = StateGraph(GraphState)
 # NODES
 # ---------------------------------------------------
 
+graph.add_node("intake",               intake_node)
+graph.add_node("clarification",        clarification_node)
 graph.add_node("planner",              planner_node)
 graph.add_node("orchestrator",         orchestrator_node)
 graph.add_node("memory",               memory_node)
@@ -848,11 +925,24 @@ graph.add_node("summarizer",           summarizer_node)
 # ENTRY POINT
 # ---------------------------------------------------
 
-graph.set_entry_point("planner")
+graph.set_entry_point("intake")
 
 # ---------------------------------------------------
 # EDGES
 # ---------------------------------------------------
+
+# Intake → Clarification router (clarification if ambiguous critical fields exist, else planner)
+graph.add_conditional_edges(
+    "intake",
+    clarification_router,
+    {
+        "clarification": "clarification",
+        "planner":       "planner",
+    }
+)
+
+# Clarification → Planner (after user resumes)
+graph.add_edge("clarification", "planner")
 
 # Planner → Orchestrator
 graph.add_edge("planner", "orchestrator")
