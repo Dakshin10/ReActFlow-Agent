@@ -1,5 +1,5 @@
 from langgraph.graph import StateGraph, END
-from langgraph.constants import Send
+from langgraph.types import Send
 from typing import TypedDict, Annotated
 import operator
 import re
@@ -22,6 +22,10 @@ from memory.profile_memory import (
     load_profile,
     save_profile
 )
+
+from memory.graph_store import graph_store
+
+from config.retrieval_config import LANE_WEIGHTS
 
 # ---------------------------------------------------
 # STATE DEFINITIONS
@@ -130,17 +134,41 @@ def orchestrator_router(state):
 # MEMORY NODE (shared by STANDARD + COMPLEX)
 # ---------------------------------------------------
 
-def memory_node(state):
-    memories = retrieve_memory(state["user_query"])
+def _retrieve_all_lanes(query: str) -> list[str]:
+    """
+    Query all three memory lanes, apply lane-aware weighting, deduplicate
+    by content hash, and return the top-5 merged results.
+    """
+    seen: dict[str, float] = {}   # content_key -> best weighted score
+    content_map: dict[str, str] = {}
 
-    formatted_memories = []
-    for memory in memories:
-        formatted_memories.append(memory.page_content)
+    for lane, weight in LANE_WEIGHTS.items():
+        try:
+            docs = retrieve_memory(query, lane=lane, k=5)
+            # Assign weighted pseudo-scores: position-based (rank 1 = highest)
+            for rank, doc in enumerate(docs):
+                key = doc.page_content[:200]
+                # Higher rank → higher score; weight amplifies by lane priority
+                score = weight * (1.0 / (rank + 1))
+                if key not in seen or score > seen[key]:
+                    seen[key] = score
+                    content_map[key] = doc.page_content
+        except Exception:
+            pass  # lane unavailable — skip silently
+
+    # Sort by merged score descending, return top-5 texts
+    sorted_keys = sorted(seen, key=lambda k: seen[k], reverse=True)
+    return [content_map[k] for k in sorted_keys[:5]]
+
+
+def memory_node(state):
+    formatted_memories = _retrieve_all_lanes(state["user_query"])
 
     return {
         "retrieved_memories": formatted_memories,
         "agent_logs": [
-            "🧠 Memory Agent retrieved relevant memories."
+            f"🧠 Memory Agent retrieved {len(formatted_memories)} memories "
+            "(episodic + semantic + procedural, weighted merge)."
         ]
     }
 
@@ -150,16 +178,13 @@ def memory_node(state):
 # ---------------------------------------------------
 
 def memory_simple_node(state):
-    memories = retrieve_memory(state["user_query"])
-
-    formatted_memories = []
-    for memory in memories:
-        formatted_memories.append(memory.page_content)
+    formatted_memories = _retrieve_all_lanes(state["user_query"])
 
     return {
         "retrieved_memories": formatted_memories,
         "agent_logs": [
-            "🧠 Memory Agent (SIMPLE) retrieved relevant memories."
+            f"🧠 Memory Agent (SIMPLE) retrieved {len(formatted_memories)} memories "
+            "(episodic + semantic + procedural, weighted merge)."
         ]
     }
 
@@ -225,6 +250,46 @@ def parallel_research_router(state):
     ]
 
 # ---------------------------------------------------
+# PROXIMITY LANGUAGE DETECTION
+# ---------------------------------------------------
+
+_PROXIMITY_KEYWORDS = frozenset([
+    "near", "close to", "on the way to", "nearby", "next to",
+    "adjacent", "around", "en route", "between",
+])
+
+
+def _proximity_query_if_needed(task: str, findings: list[str]) -> list[str]:
+    """
+    If the task contains proximity language, extract the first capitalised
+    proper noun as the start entity and run a multi-hop graph query.
+    Appends graph results to findings with a [GRAPH] prefix tag.
+    """
+    task_lower = task.lower()
+    has_proximity = any(kw in task_lower for kw in _PROXIMITY_KEYWORDS)
+    if not has_proximity:
+        return findings
+
+    # Simple heuristic: take the first Title-cased token as the entity
+    import re
+    match = re.search(r"\b([A-Z][a-z]{2,})\b", task)
+    if not match:
+        return findings
+
+    entity = match.group(1)
+    graph_hits = graph_store.graph_multi_hop_query(entity, max_hops=2)
+
+    if graph_hits:
+        graph_finding = (
+            f"[GRAPH] Destinations/attractions near or connected to '{entity}': "
+            + ", ".join(graph_hits[:10])
+        )
+        return findings + [graph_finding]
+
+    return findings
+
+
+# ---------------------------------------------------
 # RESEARCH NODE (takes ResearchState subclass)
 # ---------------------------------------------------
 
@@ -239,6 +304,12 @@ def research_node(state: ResearchState):
             "title": source.title,
             "url": source.url
         })
+
+    # Fire-and-forget: incrementally populate the travel knowledge graph
+    graph_store.ingest_findings(findings)
+
+    # Optional: append graph multi-hop results for proximity queries
+    findings = _proximity_query_if_needed(state["task"], findings)
 
     return {
         "research_results": findings,
@@ -271,8 +342,14 @@ def simple_research_node(state):
             "url": source.url
         })
 
+    # Fire-and-forget graph ingestion
+    graph_store.ingest_findings(result.findings)
+
+    # Optional graph proximity augmentation
+    findings = _proximity_query_if_needed(task, result.findings)
+
     return {
-        "research_results": result.findings,
+        "research_results": findings,
         "sources": sources,
         "agent_logs": [
             f"🌐 Research Agent (SIMPLE) completed task: {task}"
@@ -584,21 +661,42 @@ def summarizer_node(state):
         "itinerary": state["itinerary"]
     })
 
-    # Save to memory
+    # Save full response to semantic lane (accumulated destination knowledge)
     save_memory(
-        f"""
-User Query:
-{state["user_query"]}
-
-Final Response:
-{response.content}
-"""
+        f"""User Query:\n{state['user_query']}\n\nFinal Response:\n{response.content}""",
+        lane="semantic",
     )
+
+    # If critic approved the itinerary (verdict == pass), also record the
+    # itinerary structure as a procedural pattern for future similar trips.
+    critic_logs = state.get("agent_logs", [])
+    critic_passed = any(
+        "Critic verdict: [PASS]" in log for log in critic_logs
+    )
+    if critic_passed and state.get("itinerary"):
+        pattern_text = (
+            f"Successful itinerary pattern for: {state['user_query']}\n"
+            f"Complexity: {state.get('complexity', 'standard')}\n"
+            f"Profile: {state.get('user_profile', {})}\n\n"
+            f"Itinerary structure:\n{state['itinerary'][:2000]}"
+        )
+        save_memory(pattern_text, lane="procedural")
+
+    # Save session findings to episodic lane for within-session continuity
+    if state.get("research_results"):
+        episodic_text = (
+            f"Session research for: {state['user_query']}\n"
+            + "\n".join(str(r) for r in state["research_results"][:10])
+        )
+        save_memory(episodic_text, lane="episodic")
 
     return {
         "final_response": response.content,
         "agent_logs": [
-            "📝 Summarizer Agent generated final report."
+            "📝 Summarizer Agent generated final report. "
+            "Saved to semantic lane" +
+            ("; procedural pattern recorded" if critic_passed else "") +
+            "; episodic session saved."
         ]
     }
 

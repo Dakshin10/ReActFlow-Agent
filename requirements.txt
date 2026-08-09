@@ -27,3 +27,5 @@ langchain-huggingface
 geopy
 
 pydantic
+
+rank-bm25

@@ -1,22 +1,17 @@
 """
+tests/test_new_nodes.py
+-----------------------
 Unit tests for the new orchestrator, replan, and critic nodes.
 
-All LLM calls are mocked — no API keys required to run these tests.
+All LLM calls are mocked — no API keys required.
+See conftest.py for module-level stubs that prevent heavy imports.
 
 Run with:
     pytest tests/test_new_nodes.py -v
 """
 
-import os
 import pytest
-
-# ---------------------------------------------------------------------------
-# Patch GROQ_API_KEY before any agent modules are imported.
-# This prevents ChatGroq() from raising GroqError at module-load time
-# when running tests without a real .env in the shell environment.
-# The value is a dummy — all actual LLM invoke() calls are mocked below.
-# ---------------------------------------------------------------------------
-os.environ.setdefault("GROQ_API_KEY", "test-dummy-key-for-unit-tests")
+# NOTE: os.environ patching and heavy module stubs handled by conftest.py
 
 from unittest.mock import MagicMock, patch
 
