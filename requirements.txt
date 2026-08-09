@@ -1,38 +1,40 @@
-gradio
+gradio>=4.0.0
 
-langchain
-langgraph
-langchain-core
-langchain-community
-langchain-groq
-langchain-tavily
+langchain>=0.3.0
+langgraph>=0.2.0
+langchain-core>=0.3.0
+langchain-community>=0.3.0
+langchain-groq>=0.2.0
+langchain-tavily>=0.1.0
 
-langsmith
+langsmith>=0.1.0
 
 tavily-python
-
 python-dotenv
-
 google-search-results
-
 beautifulsoup4
 requests
 httpx
+geopy
+pydantic>=2.0.0
+pillow
 
 chromadb
 langchain-chroma
-
 sentence-transformers
 langchain-huggingface
 
-geopy
-
-pydantic
-
 rank-bm25
+networkx
 
 # Phase 3 MCP dependencies
 fastmcp
 mcp
 tenacity
 nest-asyncio
+
+# Phase 5 Observability & Eval dependencies
+opentelemetry-api
+opentelemetry-sdk
+opentelemetry-exporter-otlp-proto-http
+pytest

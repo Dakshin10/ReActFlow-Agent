@@ -1,11 +1,40 @@
 version: '3.8'
 
 services:
+  # ----------------------------------------------------------------------------
+  # Main Gradio Autonomous Travel Agent App
+  # ----------------------------------------------------------------------------
+  vazhikaatti-app:
+    build:
+      context: .
+      dockerfile: Dockerfile
+    container_name: vazhikaatti-app
+    ports:
+      - "7860:7860"
+    env_file:
+      - .env
+    environment:
+      - GRADIO_SERVER_NAME=0.0.0.0
+      - GRADIO_SERVER_PORT=7860
+      - MCP_SERVER_URL=http://vazhikaatti-mcp:8765/mcp
+    depends_on:
+      vazhikaatti-mcp:
+        condition: service_healthy
+    restart: unless-stopped
+    healthcheck:
+      test: ["CMD", "curl", "-f", "http://localhost:7860/"]
+      interval: 30s
+      timeout: 5s
+      retries: 3
+
+  # ----------------------------------------------------------------------------
+  # MCP (Model Context Protocol) Server (HTTP Streamable Transport)
+  # ----------------------------------------------------------------------------
   vazhikaatti-mcp:
     build:
       context: .
       dockerfile: mcp_server/Dockerfile
-    container_name: vazhikaatti-mcp-server
+    container_name: vazhikaatti-mcp
     ports:
       - "8765:8765"
     env_file:
@@ -19,3 +48,19 @@ services:
       interval: 10s
       timeout: 5s
       retries: 3
+
+  # ----------------------------------------------------------------------------
+  # Cloudflare Tunnel Connector (External Ingress without Opening Public Ports)
+  # ----------------------------------------------------------------------------
+  cloudflared:
+    image: cloudflare/cloudflared:latest
+    container_name: vazhikaatti-tunnel
+    restart: unless-stopped
+    command: tunnel --no-autoupdate run
+    environment:
+      - TUNNEL_TOKEN=${TUNNEL_TOKEN:-}
+    volumes:
+      - ./cloudflare:/etc/cloudflared
+    depends_on:
+      - vazhikaatti-app
+      - vazhikaatti-mcp

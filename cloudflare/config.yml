@@ -1,0 +1,18 @@
+# cloudflare/config.yml
+# ----------------------
+# Cloudflare Tunnel ingress rules for Vazhikaatti_AI
+
+tunnel: ${TUNNEL_ID}
+credentials-file: /etc/cloudflared/credentials.json
+
+ingress:
+  # Gradio Web Application
+  - hostname: app.vazhikaatti.ai
+    service: http://vazhikaatti-app:7860
+
+  # MCP (Model Context Protocol) HTTP Transport Endpoint
+  - hostname: mcp.vazhikaatti.ai
+    service: http://vazhikaatti-mcp:8765
+
+  # Default fallback catch-all rule (404)
+  - service: http_status:404
