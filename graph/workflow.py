@@ -12,6 +12,7 @@ from agents.supervisor_agent import supervisor_agent
 from agents.itinerary_agent import itinerary_agent
 from agents.profile_agent import profile_agent
 from agents.critic_agent import critic_agent
+from agents.vision_agent import run_vision_agent
 
 from memory.rag_memory import (
     save_memory,
@@ -61,6 +62,9 @@ class GraphState(TypedDict):
 
     # --- HITL fields (Phase 4 upgrade) ---
     confidence_scores: Annotated[list, operator.add]
+
+    # --- Multimodal fields (Phase 6 upgrade) ---
+    uploaded_images: list           # List of uploaded image file paths or base64 data URLs
 
 
 class ResearchState(TypedDict):
@@ -199,44 +203,73 @@ def memory_simple_node(state):
 # ---------------------------------------------------
 
 def profile_node(state):
-    # Load existing profile
     existing_profile = load_profile()
-
-    # Extract profile data
     extracted_profile = profile_agent.invoke({
         "user_query": state["user_query"]
     })
 
-    # Update profile fields
+    sources = existing_profile.profile_source or {}
+
+    # Explicit text updates take priority
     if extracted_profile.budget_style:
         existing_profile.budget_style = extracted_profile.budget_style
+        sources["budget_style"] = "explicit"
 
     if extracted_profile.preferred_transport:
         existing_profile.preferred_transport = extracted_profile.preferred_transport
+        sources["preferred_transport"] = "explicit"
 
     if extracted_profile.climate_preference:
         existing_profile.climate_preference = extracted_profile.climate_preference
+        sources["climate_preference"] = "explicit"
 
     if extracted_profile.travel_style:
         existing_profile.travel_style = extracted_profile.travel_style
+        sources["travel_style"] = "explicit"
 
-    # Food preferences
     for food in extracted_profile.food_preferences:
         if food not in existing_profile.food_preferences:
             existing_profile.food_preferences.append(food)
+            sources["food_preferences"] = "explicit"
 
-    # Destinations
     for destination in extracted_profile.favorite_destinations:
         if destination not in existing_profile.favorite_destinations:
             existing_profile.favorite_destinations.append(destination)
+            sources["favorite_destinations"] = "explicit"
 
-    # Save profile
+    # Multimodal Vision Extraction
+    uploaded_imgs = state.get("uploaded_images", [])
+    vision_log = ""
+    if uploaded_imgs:
+        vision_signals = run_vision_agent(uploaded_imgs)
+        if vision_signals.confidence >= 0.3:
+            for tag in vision_signals.inferred_aesthetic_tags:
+                if tag not in existing_profile.aesthetic_tags:
+                    existing_profile.aesthetic_tags.append(tag)
+            sources["aesthetic_tags"] = "inferred"
+
+            # Travel style ONLY IF not explicitly set by text
+            if not existing_profile.travel_style and vision_signals.inferred_travel_style:
+                existing_profile.travel_style = vision_signals.inferred_travel_style
+                sources["travel_style"] = "inferred"
+
+            # Climate preference ONLY IF not explicitly set by text
+            if not existing_profile.climate_preference and vision_signals.inferred_climate_preference:
+                existing_profile.climate_preference = vision_signals.inferred_climate_preference
+                sources["climate_preference"] = "inferred"
+
+            vision_log = f" 📸 Vision Agent extracted {len(vision_signals.inferred_aesthetic_tags)} tags (conf={vision_signals.confidence:.2f})."
+        else:
+            vision_log = " 📸 Vision Agent: Uploaded images low confidence (<0.3); discarded."
+
+    existing_profile.profile_source = sources
     save_profile(existing_profile)
 
+    prof_dict = existing_profile.dict() if hasattr(existing_profile, "dict") else existing_profile.model_dump()
     return {
-        "user_profile": existing_profile.dict(),
+        "user_profile": prof_dict,
         "agent_logs": [
-            "👤 Profile Agent updated user preferences."
+            f"👤 Profile Agent updated user preferences.{vision_log}"
         ]
     }
 

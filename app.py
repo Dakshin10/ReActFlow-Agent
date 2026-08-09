@@ -61,22 +61,35 @@ def make_status_notice(decision, feedback, retry_count, is_paused=False):
 def make_profile_html(profile_dict):
     if not profile_dict:
         return "<div class='empty-state'>✈️ Run an agent query to extract your traveler profile.</div>"
+
+    sources = profile_dict.get("profile_source", {})
+
+    def src_badge(field_name):
+        src = sources.get(field_name, "explicit")
+        if src == "inferred":
+            return '<span class="pcard-src inferred">📸 Inferred from photos</span>'
+        return '<span class="pcard-src explicit">✍️ Explicit text</span>'
+
     fields = [
-        ("💰", "Budget Style",          profile_dict.get("budget_style") or "—"),
-        ("🚗", "Preferred Transport",   profile_dict.get("preferred_transport") or "—"),
-        ("☀️", "Climate Preference",    profile_dict.get("climate_preference") or "—"),
-        ("🎒", "Travel Style",          profile_dict.get("travel_style") or "—"),
-        ("✈️", "Favorite Destinations", ", ".join(profile_dict.get("favorite_destinations", [])) or "—"),
-        ("🍕", "Food Preferences",      ", ".join(profile_dict.get("food_preferences", [])) or "—"),
+        ("💰", "Budget Style",          profile_dict.get("budget_style") or "—",          src_badge("budget_style")),
+        ("🚗", "Preferred Transport",   profile_dict.get("preferred_transport") or "—",   src_badge("preferred_transport")),
+        ("☀️", "Climate Preference",    profile_dict.get("climate_preference") or "—",    src_badge("climate_preference")),
+        ("🎒", "Travel Style",          profile_dict.get("travel_style") or "—",          src_badge("travel_style")),
+        ("✈️", "Favorite Destinations", ", ".join(profile_dict.get("favorite_destinations", [])) or "—", src_badge("favorite_destinations")),
+        ("🍕", "Food Preferences",      ", ".join(profile_dict.get("food_preferences", [])) or "—",      src_badge("food_preferences")),
+        ("🎨", "Aesthetic Moodboard Tags", ", ".join(profile_dict.get("aesthetic_tags", [])) or "—", src_badge("aesthetic_tags")),
     ]
     cards = "".join(f"""
         <div class="pcard">
             <div class="pcard-icon">{icon}</div>
             <div class="pcard-body">
-                <div class="pcard-label">{label}</div>
+                <div class="pcard-label-row">
+                    <span class="pcard-label">{label}</span>
+                    {badge}
+                </div>
                 <div class="pcard-val">{val}</div>
             </div>
-        </div>""" for icon, label, val in fields)
+        </div>""" for icon, label, val, badge in fields)
     return f'<div class="pcard-grid">{cards}</div>'
 
 
@@ -141,7 +154,7 @@ def make_research_html(tasks, findings, sources):
 def make_hitl_review_html(flagged_items):
     if not flagged_items:
         return ""
-    
+
     badge_colors = {
         "visa": "#f43f5e",
         "medical": "#ec4899",
@@ -149,13 +162,13 @@ def make_hitl_review_html(flagged_items):
         "budget_critical": "#f97316",
         "general": "#a855f7",
     }
-    
+
     html = '<div class="hitl-panel"><div class="hitl-title">🛡️ Safety Critical Facts Requiring Review</div>'
     for idx, item in enumerate(flagged_items):
         cat = item.get("category", "general")
         color = badge_colors.get(cat, "#a855f7")
         conf_pct = round(item.get("confidence", 0.5) * 100)
-        
+
         html += f"""
         <div class="hitl-card">
             <div class="hitl-header">
@@ -197,15 +210,22 @@ def save_user_profile(budget, transport, climate, style, destinations, food):
 # STREAMING AGENT RUNNER & RESUME
 # ---------------------------------------------------
 
-def run_travel_agent(user_query, thread_id_val=None, resume_input=None):
+def run_travel_agent(user_query, user_images=None, thread_id_val=None, resume_input=None):
     thread_id = thread_id_val or str(uuid.uuid4())
     config = {"configurable": {"thread_id": thread_id}}
+
+    image_paths = []
+    if user_images:
+        if isinstance(user_images, list):
+            image_paths = [f.name if hasattr(f, "name") else str(f) for f in user_images]
+        else:
+            image_paths = [user_images.name if hasattr(user_images, "name") else str(user_images)]
 
     state = {
         "thread_id": thread_id,
         "current_node": "planner",
         "completed_nodes": set(),
-        "logs": ["🚀 Initializing Autonomous AI System..."],
+        "logs": ["🚀 Initializing Autonomous Multimodal AI System..."],
         "tasks": [],
         "profile": {},
         "memories": [],
@@ -218,6 +238,7 @@ def run_travel_agent(user_query, thread_id_val=None, resume_input=None):
         "retry_count": 0,
         "is_paused": False,
         "flagged_items": [],
+        "uploaded_images": image_paths,
     }
 
     def emit():
@@ -243,14 +264,16 @@ def run_travel_agent(user_query, thread_id_val=None, resume_input=None):
             stream_target = Command(resume=resume_input)
             state["logs"].append("▶️ Resuming workflow execution following human review...")
         else:
-            stream_target = {"user_query": user_query}
+            stream_target = {
+                "user_query": user_query,
+                "uploaded_images": image_paths,
+            }
 
         for event in workflow.stream(stream_target, config=config):
-            # Check for LangGraph interrupt event
             if isinstance(event, tuple) and len(event) == 2 and event[0] == "__interrupt__":
                 interrupt_data = event[1][0].value if hasattr(event[1][0], "value") else event[1][0]
                 flagged = interrupt_data.get("flagged_items", []) if isinstance(interrupt_data, dict) else []
-                
+
                 state["is_paused"] = True
                 state["current_node"] = "human_review"
                 state["flagged_items"] = flagged
@@ -258,7 +281,6 @@ def run_travel_agent(user_query, thread_id_val=None, resume_input=None):
                 yield emit()
                 return
 
-            # Normal node outputs
             if isinstance(event, dict):
                 for node_name, node_output in event.items():
                     if "agent_logs" in node_output:
@@ -309,10 +331,9 @@ def run_travel_agent(user_query, thread_id_val=None, resume_input=None):
 
 
 def resume_workflow(thread_id, review_action_val):
-    # Formulate review decisions payload
     decisions = [{"action": review_action_val or "confirm"}]
     resume_payload = {"decisions": decisions}
-    return run_travel_agent(user_query="", thread_id_val=thread_id, resume_input=resume_payload)
+    return run_travel_agent(user_query="", user_images=None, thread_id_val=thread_id, resume_input=resume_payload)
 
 
 # ---------------------------------------------------
@@ -461,6 +482,11 @@ textarea, input[type="text"] {
 .hitl-conf { font-size: 11px; color: #94a3b8; font-weight: 600; }
 .hitl-text { font-size: 13px; color: #e2e8f0; line-height: 1.5; }
 
+.pcard-label-row { display: flex; justify-content: space-between; align-items: center; width: 100%; margin-bottom: 3px; }
+.pcard-src { font-size: 9px; font-weight: 600; padding: 2px 6px; border-radius: 4px; }
+.pcard-src.explicit { background: rgba(56,189,248,0.1); color: #38bdf8; border: 1px solid rgba(56,189,248,0.2); }
+.pcard-src.inferred { background: rgba(168,85,247,0.1); color: #c084fc; border: 1px solid rgba(168,85,247,0.2); }
+
 .pipeline-wrapper {
     display: flex; align-items: center; background: rgba(0,0,0,0.35); border: 1px solid var(--border);
     border-radius: 14px; padding: 14px 16px; overflow-x: auto; gap: 4px;
@@ -490,7 +516,7 @@ textarea, input[type="text"] {
 
 _init_profile = get_initial_profile()
 
-with gr.Blocks(title="Vazhikaatti_AI — Autonomous Travel Agent") as demo:
+with gr.Blocks(title="Vazhikaatti_AI — Autonomous Multimodal Agent") as demo:
     state_thread_id = gr.State(value="")
     state_flagged_items = gr.State(value=[])
 
@@ -499,13 +525,13 @@ with gr.Blocks(title="Vazhikaatti_AI — Autonomous Travel Agent") as demo:
         <div class="app-header-logo">✈️</div>
         <div>
             <h1>Vazhikaatti_AI</h1>
-            <p>Autonomous Multi-Agent Travel Intelligence Platform · Powered by LangGraph & MCP</p>
+            <p>Autonomous Multimodal Travel Intelligence Platform · Powered by LangGraph, MCP & Vision</p>
             <div class="header-badges">
+                <span class="hbadge">📸 Vision Agent</span>
                 <span class="hbadge">🧠 LangGraph</span>
                 <span class="hbadge">🛡️ HITL Safety</span>
                 <span class="hbadge">⚡ MCP Tools</span>
-                <span class="hbadge">💾 3-Lane Memory</span>
-                <span class="hbadge">🕸️ Graph RAG</span>
+                <span class="hbadge">📊 PSI Drift Monitor</span>
             </div>
         </div>
     </div>
@@ -517,13 +543,19 @@ with gr.Blocks(title="Vazhikaatti_AI — Autonomous Travel Agent") as demo:
             gr.HTML('<div class="panel-title">🧭 Command Center</div>')
 
             user_input = gr.Textbox(
-                lines=5,
+                lines=4,
                 label="Travel Request",
                 placeholder="Describe your trip: destination, duration, budget, style...\n\ne.g., Plan a 7-day budget trip to Japan in December for a solo traveler.",
             )
 
+            user_images = gr.File(
+                file_count="multiple",
+                file_types=["image"],
+                label="📸 Reference Moodboard Images (Optional)",
+            )
+
             submit_btn = gr.Button(
-                "🚀 Launch Autonomous Agents",
+                "🚀 Launch Multimodal Agents",
                 variant="primary",
                 elem_classes=["launch-btn"],
             )
@@ -575,7 +607,7 @@ with gr.Blocks(title="Vazhikaatti_AI — Autonomous Travel Agent") as demo:
     # ── WIRING ──────────────────────────────────────
     submit_btn.click(
         fn=run_travel_agent,
-        inputs=user_input,
+        inputs=[user_input, user_images],
         outputs=[
             pipeline_display,
             status_notice,
