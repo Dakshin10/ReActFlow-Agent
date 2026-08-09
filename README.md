@@ -1,9 +1,9 @@
 <div align="center">
 
 
-# ReActFlow-Agent
+# Vazhikaatti_AI
 
-### Autonomous Multi-Agent AI Travel Intelligence Platform
+### Hierarchical Multi-Agent AI Travel Intelligence Platform
 
 [![Python](https://img.shields.io/badge/Python-3.11+-3776AB?style=for-the-badge&logo=python&logoColor=white)](https://python.org)
 [![LangGraph](https://img.shields.io/badge/LangGraph-0.2+-FF6B6B?style=for-the-badge&logo=graphql&logoColor=white)](https://github.com/langchain-ai/langgraph)
@@ -15,7 +15,7 @@
 
 <br/>
 
-> **ReActFlow-Agent** is a production-grade, autonomous multi-agent system that researches, plans, and generates comprehensive, personalized travel itineraries — powered by **LangGraph**, **Groq LLMs**, **RAG memory**, and real-time web intelligence.
+> **Vazhikaatti_AI** is a production-grade, hierarchical multi-agent system that researches, plans, and generates comprehensive, personalized travel itineraries — powered by **LangGraph**, **Groq LLMs**, **RAG memory**, and real-time web intelligence. Features complexity-aware orchestration, automatic re-planning on scope changes, and a critic-reflection loop for itinerary quality assurance.
 
 <br/>
 
@@ -31,11 +31,13 @@
 <tr>
 <td width="50%">
 
-### 🧠 Multi-Agent Orchestration
-- **7 specialized AI agents** operating in sequence and parallel
-- **LangGraph StateGraph** with typed state and list reducers
+### 🧠 Hierarchical Orchestration
+- **10 specialized AI nodes** with adaptive routing
+- **Complexity classifier** — SIMPLE / STANDARD / COMPLEX
 - **Parallel research workers** via `Send()` map-reduce
 - **Supervisor feedback loop** with autonomous retry logic
+- **Replan safety valve** for scope-changing signals
+- **Critic reflection loop** for itinerary quality assurance
 
 </td>
 <td width="50%">
@@ -86,35 +88,56 @@
 User Query
     │
     ▼
-┌─────────────┐      ┌──────────────┐      ┌──────────────┐
-│ 🧠 Planner  |────▶│ 💾 Memory    │────▶│ 👤 Profile   │
-│ Agent       │      │ Agent (RAG)  │      │ Agent        │
-└─────────────┘      └──────────────┘      └──────────────┘
-                                                │
-                              ┌─────────────────┤
-                              │     Parallel Send()
-                    ┌─────────▼──────────────────────────┐
-                    │  🌐 Research Worker  ×  3 tasks    |
-                    │  [Tavily + SerpAPI + Maps]         │
-                    └─────────────────────┬──────────────┘
-                                          │ Merge + Reduce
-                                          ▼
-                              ┌───────────────────────┐
-                              │ 🧭 Supervisor Agent   │
-                              │ approve / retry loop  │
-                              └───────────┬───────────┘
-                                          │ approve
-                          ┌───────────────▼───────────────┐
-                          │       📅 Itinerary Agent      │
-                          └───────────────┬───────────────┘
-                                          │
-                          ┌───────────────▼───────────────┐
-                          │       📝 Summarizer Agent     │
-                          │  (saves to RAG memory)        │
-                          └───────────────┬───────────────┘
-                                          │
-                                          ▼
-                              ✅  Final Travel Report
+┌─────────────┐      ┌────────────────────────────────────────────────────┐
+│ 🧠 Planner  │────▶│ 🎯 Orchestrator  (classifies query complexity)      │
+│ Agent       │      │    SIMPLE → skip Profile, single research worker    │
+│  (replan ◀──┼──┐  │    STANDARD → full 7-node pipeline                  │
+│  context    │  │  │    COMPLEX  → full pipeline + extra research passes  │
+└─────────────┘  │  └────────────────┬────────────────┬───────────────────┘
+                 │                   │ STANDARD/COMPLEX│ SIMPLE
+                 │          ┌────────▼───────┐  ┌──────▼──────────────────┐
+                 │          │ 💾 Memory+     │  │ 💾 Memory (SIMPLE)      │
+                 │          │    Profile     │  └──────┬──────────────────┘
+                 │          └────────┬───────┘         │
+                 │    Parallel Send()│                 │ single call
+                 │       ┌──────────▼──────────┐  ┌───▼────────────────┐
+                 │       │ 🌐 Research Workers │  │ 🌐 Research Worker │
+                 │       │   × up to 3 tasks   │  │   (1 task only)    │
+                 │       └──────────┬──────────┘  └───┬────────────────┘
+                 │              Merge│ + Reduce        │
+                 │                  └────────┬─────────┘
+                 │                           ▼
+                 │               ┌───────────────────────┐
+                 │               │ 🧭 Supervisor Agent   │
+                 │               │ approve / retry loop  │
+                 │               └───────────┬───────────┘
+                 │                           │ approve
+                 │               ┌───────────▼───────────────────────────┐
+                 │               │ 🔄 Replan Check Node                  │
+                 │               │  keyword scan + 30% price spike check  │
+                 └───────────────┤  replan_used cap (max 1 replan/run)   │
+                   replan_context│  OR: COMPLEX extra research pass dec.  │
+                                 └───────────┬───────────────────────────┘
+                                             │ proceed
+                             ┌───────────────▼───────────────┐
+                             │       📅 Itinerary Agent      │◀─────────┐
+                             └───────────────┬───────────────┘          │
+                                             │                  critic_feedback
+                             ┌───────────────▼───────────────────────────┐
+                             │ 🔍 Critic Node (llama-3.3-70b-versatile)  │
+                             │  Compares itinerary vs profile + research  │
+                             │  verdict: pass → summarizer                │
+                             │  verdict: revise + cap not used → itinerary│
+                             │  (hard cap: 1 revision per run)            │
+                             └───────────┬───────────────────────────────┘
+                                         │ pass (or cap used)
+                         ┌───────────────▼───────────────┐
+                         │       📝 Summarizer Agent     │
+                         │  (saves to RAG memory)        │
+                         └───────────────┬───────────────┘
+                                         │
+                                         ▼
+                             ✅  Final Travel Report
 ```
 
 ### Key Design Patterns
@@ -263,21 +286,27 @@ Synthesizes research findings, memories, itinerary, and sources into the **final
 ## 📁 Project Structure
 
 ```
-ReActFlow-Agent/
+Vazhikaatti_AI/
 │
 ├── app.py                    # Gradio dashboard + streaming runner
 │
 ├── graph/
-│   └── workflow.py           # LangGraph StateGraph definition
+│   └── workflow.py           # LangGraph StateGraph definition (Phase 1 upgrade)
 │
 ├── agents/
 │   ├── planner_agent.py      # Task decomposition
+│   ├── orchestrator_agent.py # ★ NEW: complexity classifier (SIMPLE/STANDARD/COMPLEX)
 │   ├── profile_agent.py      # Preference extraction
 │   ├── research_agent.py     # Web research + synthesis
 │   ├── supervisor_agent.py   # Quality control + routing
 │   ├── itinerary_agent.py    # Day-by-day schedule generation
+│   ├── critic_agent.py       # ★ NEW: itinerary critic / reflection
 │   ├── summarizer_agent.py   # Final report synthesis
 │   └── react_agent.py        # ReAct reasoning agent (base)
+│
+├── tests/
+│   ├── __init__.py
+│   └── test_new_nodes.py     # ★ NEW: pytest suite for orchestrator/replan/critic
 │
 ├── memory/
 │   ├── rag_memory.py         # Save + retrieve from ChromaDB
@@ -372,13 +401,15 @@ Open **http://127.0.0.1:7860** in your browser.
 
 ### Model Strategy
 
-| Agent | Model | Reason |
+| Agent / Node | Model | Reason |
 |---|---|---|
 | Planner | `llama-3.1-8b-instant` | Simple list output, fast |
+| **Orchestrator** | `llama-3.1-8b-instant` | Binary complexity classification, fast |
 | Profile | `llama-3.1-8b-instant` | Flat Pydantic schema, fast |
 | Research | `llama-3.3-70b-versatile` | Nested structured output reliability |
 | Supervisor | `llama-3.1-8b-instant` | Binary decision, fast |
 | Itinerary | `llama-3.3-70b-versatile` | Long-form quality markdown |
+| **Critic** | `llama-3.3-70b-versatile` | Nuanced profile-vs-itinerary comparison |
 | Summarizer | `llama-3.3-70b-versatile` | Comprehensive report quality |
 
 > All agents have `max_retries=6` for automatic Groq rate-limit backoff.
@@ -400,7 +431,7 @@ tasks = result.tasks[:3]  # ← increase for paid tiers
 class GraphState(TypedDict):
     user_query:         str
     tasks:              list
-    # operator.add reducer — safe parallel merge
+    # operator.add reducers — safe parallel merge across Send() branches
     research_results:   Annotated[list, operator.add]
     sources:            Annotated[list, operator.add]
     agent_logs:         Annotated[list, operator.add]
@@ -411,6 +442,14 @@ class GraphState(TypedDict):
     itinerary:          str
     user_profile:       dict
     final_response:     str
+    # --- Phase 1 additions (plain scalars — NOT parallel-write targets) ---
+    complexity:             str        # "simple" | "standard" | "complex"
+    skip_agents:            list       # agents to skip (set by orchestrator)
+    extra_research_passes:  int        # remaining extra passes (COMPLEX only)
+    replan_context:         str        # injected finding text when replanning
+    replan_used:            bool       # caps replanning at 1 per run
+    critic_feedback:        list       # missing_elements from CriticDecision
+    critic_revision_used:   bool       # caps critic revision at 1 per run
 ```
 
 > **Critical:** `Annotated[list, operator.add]` is **required** on any key that receives writes from parallel `Send()` branches. Without it, LangGraph will deadlock or silently overwrite results.
