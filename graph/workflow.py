@@ -24,6 +24,9 @@ from memory.profile_memory import (
 )
 
 from memory.graph_store import graph_store
+from memory.memory_manager import memory
+from agents.hitl_agent import get_flagged_findings, process_review_decisions
+from langgraph.types import interrupt
 
 from config.retrieval_config import LANE_WEIGHTS
 
@@ -55,6 +58,9 @@ class GraphState(TypedDict):
     replan_used: bool               # caps replanning at 1 per run
     critic_feedback: list           # missing_elements from CriticDecision
     critic_revision_used: bool      # caps critic revision at 1 per run
+
+    # --- HITL fields (Phase 4 upgrade) ---
+    confidence_scores: Annotated[list, operator.add]
 
 
 class ResearchState(TypedDict):
@@ -314,6 +320,7 @@ def research_node(state: ResearchState):
     return {
         "research_results": findings,
         "sources": sources,
+        "confidence_scores": result.confidence_scores,
         "agent_logs": [
             f"🌐 Research Agent completed task: {state['task']}"
         ]
@@ -351,6 +358,7 @@ def simple_research_node(state):
     return {
         "research_results": findings,
         "sources": sources,
+        "confidence_scores": result.confidence_scores,
         "agent_logs": [
             f"🌐 Research Agent (SIMPLE) completed task: {task}"
         ]
@@ -526,23 +534,58 @@ def replan_router(state):
     Routes after replan_check_node:
     - If extra_research_passes was just decremented (we came back from COMPLEX path): research fan-out
     - If replan_context just set (replan triggered): planner
+    - If HITL_ENABLED and state has flagged findings requiring human review: human_review
     - Otherwise: itinerary
     """
-    # Extra pass case: extra_research_passes was decremented, meaning we need another research round.
-    # We detect this by checking if the last log entry mentions "extra research pass".
     logs = state.get("agent_logs", [])
     last_log = logs[-1] if logs else ""
     if "extra research pass" in last_log.lower():
-        return "profile"   # re-runs profile → research → merge → supervisor loop
+        return "profile"
 
-    # Replan case
     if state.get("replan_context") and state.get("replan_used"):
-        # Only route to planner on the turn it was just set
-        # (replan_context is set and replan_used just flipped to True)
         if "triggering replan" in last_log.lower():
             return "planner"
 
+    if get_flagged_findings(state):
+        return "human_review"
+
     return "itinerary"
+
+# ---------------------------------------------------
+# HUMAN REVIEW NODE (HITL Safety Escalation)
+# ---------------------------------------------------
+
+def human_review_node(state):
+    """
+    Pauses pipeline execution via LangGraph interrupt() when safety-critical
+    findings (visa, medical, border, critical budget) require human verification.
+    """
+    flagged = get_flagged_findings(state)
+    if not flagged:
+        return {
+            "agent_logs": ["🛡️ HITL Review: No flagged items requiring human review."]
+        }
+
+    # Suspend execution using LangGraph interrupt
+    review_response = interrupt({
+        "action": "human_review",
+        "flagged_items": flagged,
+    })
+
+    decisions = []
+    if isinstance(review_response, dict) and "decisions" in review_response:
+        decisions = review_response["decisions"]
+    elif isinstance(review_response, list):
+        decisions = review_response
+
+    new_findings, new_scores = process_review_decisions(state, decisions)
+
+    return {
+        "confidence_scores": new_scores,
+        "agent_logs": [
+            f"🛡️ HITL Review completed: {len(decisions)} critical items reviewed by human."
+        ]
+    }
 
 # ---------------------------------------------------
 # ITINERARY NODE
@@ -653,9 +696,24 @@ def itinerary_revision_node(state):
 # ---------------------------------------------------
 
 def summarizer_node(state):
+    # Guardrail: apply inline warning flag to any critical finding that still requires review
+    confidence_scores = state.get("confidence_scores", [])
+    raw_results = list(state.get("research_results", []))
+    guarded_results = []
+
+    for idx, res_text in enumerate(raw_results):
+        if idx < len(confidence_scores):
+            score = confidence_scores[idx]
+            if score.requires_human_review and score.category != "general":
+                guarded_results.append(
+                    f"⚠️ Unverified — confirm independently before relying on this: {res_text}"
+                )
+                continue
+        guarded_results.append(res_text)
+
     response = summarizer_agent.invoke({
         "user_query": state["user_query"],
-        "research_data": state["research_results"],
+        "research_data": guarded_results,
         "sources": state["sources"],
         "memories": state["retrieved_memories"],
         "itinerary": state["itinerary"]
@@ -720,6 +778,7 @@ graph.add_node("simple_research",      simple_research_node)
 graph.add_node("merge",                merge_node)
 graph.add_node("supervisor",           supervisor_node)
 graph.add_node("replan_check",         replan_check_node)
+graph.add_node("human_review",         human_review_node)
 graph.add_node("itinerary",            itinerary_node)
 graph.add_node("itinerary_revise",     itinerary_revision_node)
 graph.add_node("critic",               critic_node)
@@ -776,16 +835,20 @@ graph.add_conditional_edges(
     }
 )
 
-# Replan Check → planner (replan) | profile (extra pass) | itinerary (proceed)
+# Replan Check → planner (replan) | profile (extra pass) | human_review | itinerary
 graph.add_conditional_edges(
     "replan_check",
     replan_router,
     {
-        "planner":   "planner",
-        "profile":   "profile",
-        "itinerary": "itinerary",
+        "planner":      "planner",
+        "profile":      "profile",
+        "human_review": "human_review",
+        "itinerary":    "itinerary",
     }
 )
+
+# Human Review → Itinerary
+graph.add_edge("human_review", "itinerary")
 
 # ---- SIMPLE path ----
 
@@ -816,5 +879,5 @@ graph.add_edge("itinerary_revise", "itinerary")
 # Summarizer → END
 graph.add_edge("summarizer", END)
 
-# COMPILE
-workflow = graph.compile()
+# COMPILE WITH MEMORYSAVER CHECKPOINTER
+workflow = graph.compile(checkpointer=memory)
