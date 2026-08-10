@@ -61,3 +61,14 @@ class UserProfile(BaseModel):
         default_factory=dict,
         description="Nice-to-have soft preferences (e.g. {'pace': 'relaxed', 'hotel_style': 'boutique'})"
     )
+
+    # Phase 12 India-First Localization additions
+    notification_channel_pref: str = Field(
+        default="whatsapp",
+        description="Notification channel preference ('whatsapp', 'email', 'in_app_only')"
+    )
+
+    output_language: str = Field(
+        default="en",
+        description="Output language for final reports ('en', 'ta', 'hi')"
+    )

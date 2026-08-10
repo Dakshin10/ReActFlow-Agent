@@ -63,13 +63,21 @@ class GraphState(TypedDict):
 
     # --- HITL fields (Phase 4 upgrade) ---
     confidence_scores: Annotated[list, operator.add]
+    human_review_items: list
+    is_paused: bool
 
     # --- Multimodal fields (Phase 6 upgrade) ---
     uploaded_images: list           # List of uploaded image file paths or base64 data URLs
 
+    # --- Phase 9 Multimodal Transport fields ---
+    route_options: Annotated[list, operator.add]
+
     # --- Intake & Constraint fields (Phase 8 upgrade) ---
     trip_constraints: dict          # Extracted TripConstraints dict
     critical_ambiguous_fields: list # List of missing critical fields requiring clarification
+
+    # --- Phase 13 Workspace ---
+    workspace_id: str               # ID of the auto-created TripWorkspace after run
 
 
 class ResearchState(TypedDict):
@@ -893,6 +901,74 @@ def summarizer_node(state):
         ]
     }
 
+
+# ---------------------------------------------------
+# WORKSPACE NODE (Phase 13 — Persistent Trip Workspace)
+# ---------------------------------------------------
+
+def workspace_node(state):
+    """
+    Auto-creates a TripWorkspace at the end of every run.
+    Converts the itinerary variants in state into a persisted,
+    editable workspace document the user can return to after the run.
+    """
+    try:
+        from tools.workspace_ops import create_workspace_from_run
+        from agents.itinerary_agent import run_itinerary_generator
+
+        session_id = state.get("thread_id", "unknown-session")
+        user_query = state.get("user_query", "")
+        research_results = state.get("research_results", [])
+        route_options = state.get("route_options", [])
+
+        # Try to get structured variants from itinerary state;
+        # if itinerary is plain text, run itinerary generator for structured output.
+        itinerary_raw = state.get("itinerary", "")
+        try:
+            multi_output = run_itinerary_generator(
+                user_query=user_query,
+                research_data=" ".join(str(r) for r in research_results[:15]),
+                user_profile=state.get("user_profile"),
+                route_options=route_options if isinstance(route_options[0], object) else None
+                if route_options else None,
+            )
+            variants_data = [
+                v.model_dump() for v in multi_output.variants
+            ]
+        except Exception:
+            # Fallback: create one placeholder variant from raw itinerary text
+            variants_data = [{
+                "variant_type": "balanced",
+                "days": [{"day": 1, "theme": "Day 1", "morning": itinerary_raw[:200],
+                           "afternoon": "", "evening": "",
+                           "transport_mode": "train", "estimated_daily_cost": 0.0}],
+                "total_cost": 0.0,
+                "tradeoffs_summary": "Auto-generated from run.",
+            }]
+
+        ws = create_workspace_from_run(
+            session_id=session_id,
+            user_query=user_query,
+            variants=variants_data,
+            research_results=[str(r) for r in research_results],
+            route_options=route_options,
+        )
+
+        return {
+            "workspace_id": ws.workspace_id,
+            "agent_logs": [
+                f"🗂️ Workspace Agent created persistent workspace {ws.workspace_id} "
+                f"({len(ws.days)} days, {len(ws.grounded_candidates)} grounded candidates)."
+            ],
+        }
+    except Exception as exc:
+        return {
+            "workspace_id": "",
+            "agent_logs": [
+                f"⚠️  Workspace Node: failed to create workspace ({exc}); run is still complete."
+            ],
+        }
+
 # ---------------------------------------------------
 # GRAPH
 # ---------------------------------------------------
@@ -920,6 +996,7 @@ graph.add_node("itinerary",            itinerary_node)
 graph.add_node("itinerary_revise",     itinerary_revision_node)
 graph.add_node("critic",               critic_node)
 graph.add_node("summarizer",           summarizer_node)
+graph.add_node("workspace",            workspace_node)
 
 # ---------------------------------------------------
 # ENTRY POINT
@@ -1026,8 +1103,9 @@ graph.add_conditional_edges(
 # Itinerary Revision → Itinerary (re-run with critic feedback)
 graph.add_edge("itinerary_revise", "itinerary")
 
-# Summarizer → END
-graph.add_edge("summarizer", END)
+# Summarizer → Workspace (auto-create persistent workspace) → END
+graph.add_edge("summarizer", "workspace")
+graph.add_edge("workspace",  END)
 
 # COMPILE WITH MEMORYSAVER CHECKPOINTER
 workflow = graph.compile(checkpointer=memory)

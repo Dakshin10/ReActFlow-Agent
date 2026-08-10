@@ -1,6 +1,6 @@
 # RAGAS Evaluation Report — Vazhikaatti_AI
 
-**Timestamp**: 2026-08-09T17:24:09Z  
+**Timestamp**: 2026-08-10T13:44:00Z  
 **Quality Gate Status**: ✅ PASS (Faithfulness 0.9 vs threshold 0.85)
 
 ## Aggregate Metrics

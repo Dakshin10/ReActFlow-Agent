@@ -38,3 +38,7 @@ opentelemetry-api
 opentelemetry-sdk
 opentelemetry-exporter-otlp-proto-http
 pytest
+
+# Phase 13 Workspace dependencies
+icalendar>=5.0.0
+timezonefinder>=6.0.0

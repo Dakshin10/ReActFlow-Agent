@@ -243,6 +243,7 @@ def run_travel_agent(user_query, user_images=None, thread_id_val=None, resume_in
         "is_paused": False,
         "flagged_items": [],
         "uploaded_images": image_paths,
+        "workspace_id": "",
     }
 
     def emit():
@@ -259,6 +260,7 @@ def run_travel_agent(user_query, user_images=None, thread_id_val=None, resume_in
             gr.update(visible=state["is_paused"]),
             state["thread_id"],
             state["flagged_items"],
+            state.get("workspace_id", ""),
         )
 
     yield emit()
@@ -338,6 +340,9 @@ def run_travel_agent(user_query, user_images=None, thread_id_val=None, resume_in
                         state["final_response"] = node_output.get("final_response", "")
                         state["completed_nodes"].add("summarizer")
                         state["current_node"] = "done"
+                    elif node_name == "workspace":
+                        state["workspace_id"] = node_output.get("workspace_id", "")
+                        state["completed_nodes"].add("workspace")
 
                     yield emit()
 
@@ -524,7 +529,159 @@ textarea, input[type="text"] {
 
 .report-prose { font-family: var(--serif) !important; font-size: 16px !important; line-height: 1.9 !important; color: #d1d5db !important; }
 .itin-prose { font-family: var(--font) !important; font-size: 14.5px !important; line-height: 1.85 !important; color: #cbd5e1 !important; }
+
+/* ===== Phase 13 Workspace Styles ===== */
+.ws-empty { color: var(--muted); font-size: 14px; text-align: center; padding: 32px 0; }
+.ws-day-header {
+    display: flex; align-items: center; gap: 10px;
+    font-size: 11px; font-weight: 700; text-transform: uppercase;
+    letter-spacing: 0.8px; color: var(--muted); margin: 0 0 12px 0;
+}
+.ws-day-header .ws-day-badge {
+    background: rgba(99,102,241,0.15); color: #a5b4fc;
+    border: 1px solid rgba(99,102,241,0.3); border-radius: 20px;
+    padding: 2px 10px; font-size: 10px;
+}
+.ws-budget-ok  { background: rgba(74,222,128,0.1);  color: #4ade80; border: 1px solid rgba(74,222,128,0.3); }
+.ws-budget-bad { background: rgba(244,63,94,0.12);  color: #fb7185; border: 1px solid rgba(244,63,94,0.3); }
+.ws-activity-row {
+    display: flex; align-items: flex-start; gap: 12px;
+    background: rgba(255,255,255,0.025); border: 1px solid var(--border);
+    border-radius: 12px; padding: 12px 14px; margin-bottom: 8px;
+    transition: border-color 0.2s;
+}
+.ws-activity-row:hover { border-color: rgba(99,102,241,0.35); }
+.ws-act-icon { font-size: 20px; flex-shrink: 0; margin-top: 2px; }
+.ws-act-body { flex: 1; }
+.ws-act-title { font-size: 14px; font-weight: 600; color: var(--text); margin-bottom: 3px; }
+.ws-act-meta  { font-size: 12px; color: var(--muted); }
+.ws-act-conflict { color: #fb923c; font-size: 11px; font-weight: 600; margin-top: 3px; }
+.ws-transit { font-size: 11px; color: #64748b; padding: 4px 14px; }
+.ws-note-item {
+    background: rgba(255,255,255,0.02); border: 1px solid var(--border);
+    border-radius: 10px; padding: 10px 14px; margin-bottom: 8px;
+}
+.ws-note-author { font-size: 10px; font-weight: 700; color: #a78bfa; margin-bottom: 4px; }
+.ws-note-text   { font-size: 13px; color: var(--text); line-height: 1.5; }
+.ws-share-box {
+    background: rgba(56,189,248,0.05); border: 1px solid rgba(56,189,248,0.2);
+    border-radius: 10px; padding: 12px 14px; margin-top: 8px;
+    font-size: 12px; color: #38bdf8; word-break: break-all;
+}
+.ws-export-row { display: flex; gap: 10px; margin-top: 10px; }
 """
+
+# ---------------------------------------------------
+# WORKSPACE HELPERS
+# ---------------------------------------------------
+
+def _load_ws_safe(workspace_id: str):
+    """Load workspace, return None on failure."""
+    if not workspace_id:
+        return None
+    try:
+        from tools.workspace_store import load_workspace
+        return load_workspace(workspace_id)
+    except Exception:
+        return None
+
+
+def make_workspace_html(workspace_id: str) -> str:
+    """Render the full workspace day tabs as HTML."""
+    ws = _load_ws_safe(workspace_id)
+    if not ws:
+        return '<div class="ws-empty">🗂️ Run an agent query to auto-create your editable workspace.</div>'
+
+    day_icons = ["🌅", "🌞", "🌆", "🌙", "⛅", "🌟", "🏙️"]
+    html = f'<div style="margin-bottom:10px;"><span style="font-size:12px;color:#64748b;">Workspace ID: <code style="color:#a78bfa">{ws.workspace_id}</code></span></div>'
+
+    for day in ws.days:
+        budget_cls = "ws-budget-bad" if day.time_budget_exceeded else "ws-budget-ok"
+        budget_lbl = "⚠ Over 14h" if day.time_budget_exceeded else "✓ On schedule"
+        icon = day_icons[day.day_index % len(day_icons)]
+        total_h = round((day.total_activity_minutes + day.total_transit_minutes) / 60, 1)
+
+        html += f"""
+        <div style="margin-bottom:20px;">
+          <div class="ws-day-header">
+            {icon} Day {day.day_index + 1} — {day.theme}
+            <span class="ws-day-badge {budget_cls}">{budget_lbl} · {total_h}h · ₹{day.total_cost_inr:,.0f}</span>
+          </div>"""
+
+        for act in day.activities:
+            conflict_html = '<div class="ws-act-conflict">⚠️ Opening hours conflict</div>' if act.opening_hours_conflict else ""
+            transit_html = f'<div class="ws-transit">↕ {act.transit_minutes_from_prev} min transit</div>' if act.transit_minutes_from_prev > 0 else ""
+            html += f"""
+          {transit_html}
+          <div class="ws-activity-row">
+            <div class="ws-act-icon">📍</div>
+            <div class="ws-act-body">
+              <div class="ws-act-title">{act.title}</div>
+              <div class="ws-act-meta">{act.start_time}–{act.end_time} · {act.location or 'No location'} · ₹{act.price_inr:,.0f}</div>
+              {conflict_html}
+            </div>
+          </div>"""
+
+        html += "</div>"
+
+    return html
+
+
+def make_notes_html(workspace_id: str) -> str:
+    ws = _load_ws_safe(workspace_id)
+    if not ws or not ws.notes:
+        return '<div class="ws-empty">No notes yet. Add the first note below.</div>'
+    items = "".join(f"""
+        <div class="ws-note-item">
+          <div class="ws-note-author">✍️ {n.author_session_id} · {n.created_at[:16].replace('T',' ')}</div>
+          <div class="ws-note-text">{n.text}</div>
+        </div>""" for n in ws.notes)
+    return f'<div class="notes-list">{items}</div>'
+
+
+def handle_add_note(workspace_id: str, note_text: str, thread_id: str) -> tuple:
+    if not workspace_id or not note_text.strip():
+        return make_notes_html(workspace_id), ""
+    try:
+        from tools.workspace_ops import add_note
+        add_note(workspace_id, thread_id or "guest", note_text.strip())
+    except Exception as e:
+        return make_notes_html(workspace_id), f'<div class="notice notice-warn">❌ {e}</div>'
+    return make_notes_html(workspace_id), ""
+
+
+def handle_generate_share_link(workspace_id: str, permission: str, thread_id: str) -> str:
+    if not workspace_id:
+        return '<div class="ws-share-box">Run an agent query first to create a workspace.</div>'
+    try:
+        from tools.workspace_ops import generate_share_link
+        token = generate_share_link(workspace_id, permission, thread_id or "")
+        return f'<div class="ws-share-box">🔗 Share token ({permission}): <strong>{token}</strong><br/><em>Share this token with collaborators. "view" = read-only; "edit" = full edit access.</em></div>'
+    except Exception as e:
+        return f'<div class="notice notice-warn">❌ {e}</div>'
+
+
+def handle_export_ics(workspace_id: str) -> str:
+    """Returns ICS content as a downloadable temp file path."""
+    import tempfile, os
+    if not workspace_id:
+        return ""
+    try:
+        from tools.workspace_ops import export_to_ics
+        ics_text = export_to_ics(workspace_id)
+        if not ics_text:
+            return ""
+        tmp = tempfile.NamedTemporaryFile(mode="w", suffix=".ics", delete=False, encoding="utf-8")
+        tmp.write(ics_text)
+        tmp.close()
+        return tmp.name
+    except Exception:
+        return ""
+
+
+def refresh_workspace(workspace_id: str) -> tuple:
+    return make_workspace_html(workspace_id), make_notes_html(workspace_id)
+
 
 # ---------------------------------------------------
 # UI
@@ -533,8 +690,9 @@ textarea, input[type="text"] {
 _init_profile = get_initial_profile()
 
 with gr.Blocks(title="Vazhikaatti_AI — Autonomous Multimodal Agent") as demo:
-    state_thread_id = gr.State(value="")
+    state_thread_id     = gr.State(value="")
     state_flagged_items = gr.State(value=[])
+    state_workspace_id  = gr.State(value="")
 
     gr.HTML("""
     <div class="app-header">
@@ -620,6 +778,44 @@ with gr.Blocks(title="Vazhikaatti_AI — Autonomous Multimodal Agent") as demo:
                 with gr.Tab("🌐 Research"):
                     research_display = gr.HTML(value=make_research_html([], [], []))
 
+                # ── WORKSPACE TAB ───────────────────────────
+                with gr.Tab("🗂️ Workspace"):
+                    gr.HTML('<div class="panel-title">🗂️ Persistent Trip Workspace</div>')
+
+                    with gr.Row():
+                        ws_refresh_btn = gr.Button("🔄 Refresh Workspace", size="sm")
+
+                    workspace_display = gr.HTML(value=make_workspace_html(""))
+
+                    gr.HTML('<div class="panel-title" style="margin-top:20px;">📝 Notes</div>')
+                    notes_display = gr.HTML(value=make_notes_html(""))
+                    with gr.Row():
+                        note_input = gr.Textbox(
+                            placeholder="Add a note for this trip...",
+                            label="New Note",
+                            lines=2,
+                            scale=5,
+                        )
+                        add_note_btn = gr.Button("➕ Add Note", scale=1)
+                    note_status = gr.HTML(value="")
+
+                    gr.HTML('<div class="panel-title" style="margin-top:20px;">🔗 Share Link</div>')
+                    with gr.Row():
+                        share_perm = gr.Radio(
+                            choices=["view", "edit"],
+                            value="view",
+                            label="Permission Level",
+                            scale=2,
+                        )
+                        share_btn = gr.Button("🔗 Generate Share Link", scale=2)
+                    share_result = gr.HTML(value="")
+
+                    gr.HTML('<div class="panel-title" style="margin-top:20px;">📤 Export</div>')
+                    with gr.Row(elem_classes=["ws-export-row"]):
+                        export_ics_btn = gr.Button("📅 Export Calendar (.ics)", size="sm")
+                    ics_download = gr.File(label="Download .ics", visible=False)
+
+
     # ── WIRING ──────────────────────────────────────
     submit_btn.click(
         fn=run_travel_agent,
@@ -637,6 +833,7 @@ with gr.Blocks(title="Vazhikaatti_AI — Autonomous Multimodal Agent") as demo:
             hitl_review_container,
             state_thread_id,
             state_flagged_items,
+            state_workspace_id,
         ],
     )
 
@@ -656,6 +853,7 @@ with gr.Blocks(title="Vazhikaatti_AI — Autonomous Multimodal Agent") as demo:
             hitl_review_container,
             state_thread_id,
             state_flagged_items,
+            state_workspace_id,
         ],
     )
 
@@ -663,6 +861,44 @@ with gr.Blocks(title="Vazhikaatti_AI — Autonomous Multimodal Agent") as demo:
         fn=save_user_profile,
         inputs=[p_budget, p_transport, p_climate, p_style, p_destinations, p_food],
         outputs=save_status,
+    )
+
+    # ── WORKSPACE WIRING ─────────────────────────────
+    ws_refresh_btn.click(
+        fn=refresh_workspace,
+        inputs=[state_workspace_id],
+        outputs=[workspace_display, notes_display],
+    )
+
+    # Auto-refresh workspace display when workspace_id state changes after run
+    state_workspace_id.change(
+        fn=refresh_workspace,
+        inputs=[state_workspace_id],
+        outputs=[workspace_display, notes_display],
+    )
+
+    add_note_btn.click(
+        fn=handle_add_note,
+        inputs=[state_workspace_id, note_input, state_thread_id],
+        outputs=[notes_display, note_status],
+    )
+
+    share_btn.click(
+        fn=handle_generate_share_link,
+        inputs=[state_workspace_id, share_perm, state_thread_id],
+        outputs=[share_result],
+    )
+
+    def handle_export_and_show(workspace_id):
+        path = handle_export_ics(workspace_id)
+        if path:
+            return gr.update(value=path, visible=True)
+        return gr.update(visible=False)
+
+    export_ics_btn.click(
+        fn=handle_export_and_show,
+        inputs=[state_workspace_id],
+        outputs=[ics_download],
     )
 
 if __name__ == "__main__":

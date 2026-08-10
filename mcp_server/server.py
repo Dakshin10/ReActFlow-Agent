@@ -46,6 +46,9 @@ from tools.budget_tool import budget_tool as _budget_tool
 from tools.clothing_tool import clothing_tool as _clothing_tool
 from mcp_server.tools.flight_price_tool import flight_price_tool as _flight_price_tool
 from mcp_server.tools.visa_requirement_tool import visa_requirement_tool as _visa_requirement_tool
+from mcp_server.tools.train_search_tool import train_search_tool as _train_search_tool
+from mcp_server.tools.bus_search_tool import bus_search_tool as _bus_search_tool
+from mcp_server.tools.ground_transport_tool import ground_transport_tool as _ground_transport_tool
 
 logger = logging.getLogger("mcp_server")
 logging.basicConfig(level=logging.INFO)
@@ -236,6 +239,61 @@ def visa_requirement_tool(
         destination_country=destination_country,
     )
     _log_audit("visa_requirement_tool", inp, t0, res)
+    return res
+
+
+@mcp.tool(
+    name="train_search_tool",
+    description="Search IRCTC-compatible Indian rail schedules, seat availability, and fares.",
+)
+def train_search_tool(
+    origin: str,
+    destination: str,
+    travel_date: str | None = None,
+    preferred_class: str = "3A",
+) -> dict:
+    """Search train routes."""
+    t0 = time.time()
+    inp = {"origin": origin, "destination": destination, "travel_date": travel_date, "preferred_class": preferred_class}
+    res = _train_search_tool(origin=origin, destination=destination, travel_date=travel_date, preferred_class=preferred_class)
+    _log_audit("train_search_tool", inp, t0, res)
+    return res
+
+
+@mcp.tool(
+    name="bus_search_tool",
+    description="Search intercity bus aggregator (RedBus-style) schedules, ratings, and fares.",
+)
+def bus_search_tool(
+    origin: str,
+    destination: str,
+    travel_date: str | None = None,
+    bus_type: str = "AC Sleeper",
+) -> dict:
+    """Search bus routes."""
+    t0 = time.time()
+    inp = {"origin": origin, "destination": destination, "travel_date": travel_date, "bus_type": bus_type}
+    res = _bus_search_tool(origin=origin, destination=destination, travel_date=travel_date, bus_type=bus_type)
+    _log_audit("bus_search_tool", inp, t0, res)
+    return res
+
+
+@mcp.tool(
+    name="ground_transport_tool",
+    description="Estimate airport/station/hotel/activity transfer times and costs in Indian cities.",
+)
+def ground_transport_tool(
+    city: str,
+    from_location: str,
+    to_location: str,
+    distance_km: float = 15.0,
+    vehicle_type: str = "cab",
+) -> dict:
+    """Estimate ground transfer cost & time."""
+    t0 = time.time()
+    inp = {"city": city, "from_location": from_location, "to_location": to_location, "distance_km": distance_km, "vehicle_type": vehicle_type}
+    res = _ground_transport_tool(city=city, from_location=from_location, to_location=to_location, distance_km=distance_km, vehicle_type=vehicle_type)
+    _log_audit("ground_transport_tool", inp, t0, res)
     return res
 
 
