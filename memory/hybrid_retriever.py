@@ -89,7 +89,7 @@ def _get_bm25(lane: str):
 
     # Fetch all documents from the collection via the underlying Chroma client
     try:
-        raw = store._collection.get(include=["documents", "metadatas", "ids"])
+        raw = store._collection.get(include=["documents", "metadatas"])
     except Exception as exc:
         raise RuntimeError(f"Cannot fetch corpus from lane '{lane}': {exc}") from exc
 
@@ -292,3 +292,92 @@ def hybrid_retrieve(
                 "[hybrid_retriever] Dense fallback also failed: %s", fallback_exc
             )
             return []
+
+
+# ---------------------------------------------------------------------------
+# Phase 14: Filter-aware activity retrieval
+# ---------------------------------------------------------------------------
+
+def filter_activities(
+    candidates: list[Any],
+    profile: Any,
+) -> list[Any]:
+    """
+    Applies profile's hard constraints (excludes non-matching candidates)
+    and soft preferences (ranks matching candidates higher without excluding).
+
+    Rules:
+    - An unknown/None tag MUST NEVER cause silent exclusion.
+      Only candidates with an explicit False tag matching a hard constraint are excluded.
+    - Soft preferences apply boost scores rather than filtering out items.
+    """
+    if not candidates:
+        return []
+
+    hard = getattr(profile, "hard_constraints", {}) or {}
+    soft = getattr(profile, "soft_preferences", {}) or {}
+    acc_needs = getattr(profile, "accessibility_needs", []) or []
+    diet_constraints = getattr(profile, "dietary_constraints", []) or []
+
+    # Combine explicit profile lists into hard/soft dictionaries if needed
+    hard_acc = "accessibility" in hard or "wheelchair" in hard or bool(acc_needs)
+    hard_dietary = hard.get("dietary", []) or diet_constraints
+
+    soft_family = soft.get("family_friendly") or getattr(profile, "travel_style", "") == "family"
+    soft_lgbtq = soft.get("lgbtqia_friendly", False)
+    soft_work = soft.get("work_friendly", False)
+
+    filtered = []
+    scored_items = []
+
+    for c in candidates:
+        # Extract tags object or dict
+        tags = getattr(c, "activity_tags", None) or (c.get("activity_tags") if isinstance(c, dict) else None)
+        if isinstance(tags, dict):
+            acc_val = tags.get("accessibility_friendly")
+            family_val = tags.get("family_friendly")
+            lgbtq_val = tags.get("lgbtqia_friendly")
+            work_val = tags.get("work_friendly")
+            diet_val = tags.get("dietary_compatible", [])
+        elif tags is not None:
+            acc_val = getattr(tags, "accessibility_friendly", None)
+            family_val = getattr(tags, "family_friendly", None)
+            lgbtq_val = getattr(tags, "lgbtqia_friendly", None)
+            work_val = getattr(tags, "work_friendly", None)
+            diet_val = getattr(tags, "dietary_compatible", []) or []
+        else:
+            acc_val = family_val = lgbtq_val = work_val = None
+            diet_val = []
+
+        # --- HARD CONSTRAINT CHECK ---
+        # Rule 1: Exclude ONLY IF tag is explicitly False. None (unknown) is preserved!
+        if hard_acc and acc_val is False:
+            logger.debug("[filter_activities] Excluded item due to hard accessibility constraint: %s", c)
+            continue
+
+        # Rule 2: Exclude if candidate specifies dietary list and fails hard dietary requirement
+        if hard_dietary and diet_val:
+            missing_hard = False
+            for req in hard_dietary:
+                if req.lower() not in [d.lower() for d in diet_val]:
+                    missing_hard = True
+                    break
+            if missing_hard:
+                logger.debug("[filter_activities] Excluded item due to hard dietary constraint: %s", c)
+                continue
+
+        # Item passed hard filters! Now compute soft boost.
+        soft_boost = 0.0
+        if soft_family and family_val is True:
+            soft_boost += 0.2
+        if soft_lgbtq and lgbtq_val is True:
+            soft_boost += 0.2
+        if soft_work and work_val is True:
+            soft_boost += 0.2
+
+        scored_items.append((c, soft_boost))
+
+    # Sort candidates by soft boost descending
+    scored_items.sort(key=lambda x: x[1], reverse=True)
+    return [item for item, _ in scored_items]
+

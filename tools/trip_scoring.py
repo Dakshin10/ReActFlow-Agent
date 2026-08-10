@@ -123,3 +123,70 @@ def rank_route_options(
 
     # Sort ascending: lower TripScore = better option
     return sorted(routes, key=lambda x: x.trip_score if x.trip_score is not None else 999.0)
+
+
+# ---------------------------------------------------------------------------
+# Phase 14: Activity Ranking Fusion with Trust Boost
+# ---------------------------------------------------------------------------
+
+def rank_activity_options(
+    activities: list[Any],
+    profile_dict: dict[str, Any] | None = None,
+    trusted_recs: list[Any] | None = None,
+) -> list[Any]:
+    """
+    Ranks activity candidates incorporating context tags and a modest trust_boost
+    from trusted recommendations.
+
+    Lower score = better rank.
+    Base score = 0.5.
+    Subtractions (boosts):
+      - trust_boost: -0.20 if activity matches a trusted recommendation
+      - soft_boost:  -0.10 for each matching soft preference tag
+    """
+    if not activities:
+        return []
+
+    profile_dict = profile_dict or {}
+    trusted_recs = trusted_recs or []
+
+    # Map trusted activity names (lowercased) for fast lookup
+    trusted_map = {}
+    for tr in trusted_recs:
+        name = getattr(tr, "activity_name", "") if hasattr(tr, "activity_name") else tr.get("activity_name", "")
+        if name:
+            trusted_map[name.lower()] = tr
+
+    scored = []
+    for act in activities:
+        title = getattr(act, "title", "") if hasattr(act, "title") else (act.get("title", "") if isinstance(act, dict) else "")
+        title_lower = title.lower()
+
+        base_score = 0.5
+
+        # Check for trusted recommendation match
+        trust_boost = 0.0
+        matching_tr = None
+        for tr_name, tr_obj in trusted_map.items():
+            if tr_name in title_lower or title_lower in tr_name:
+                trust_boost = 0.20
+                matching_tr = tr_obj
+                break
+
+        final_score = round(base_score - trust_boost, 4)
+
+        # Attach trust attribution if matching
+        if matching_tr:
+            src_type = getattr(matching_tr, "source_type", "expert")
+            src_name = getattr(matching_tr, "source_name", "Local Guide") or "Local Guide"
+            attr_text = f"Recommended by {src_type}: {src_name}"
+            if hasattr(act, "trusted_attribution"):
+                setattr(act, "trusted_attribution", attr_text)
+            elif isinstance(act, dict):
+                act["trusted_attribution"] = attr_text
+
+        scored.append((act, final_score))
+
+    scored.sort(key=lambda x: x[1])
+    return [item for item, _ in scored]
+

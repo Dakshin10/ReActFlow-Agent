@@ -68,6 +68,17 @@ class UserProfile(BaseModel):
         description="Notification channel preference ('whatsapp', 'email', 'in_app_only')"
     )
 
+    # Phase 14 Context & Trust Tag additions
+    accessibility_needs: list[str] = Field(
+        default_factory=list,
+        description="Explicit accessibility requirements e.g. ['wheelchair', 'step_free']"
+    )
+
+    dietary_constraints: list[str] = Field(
+        default_factory=list,
+        description="Explicit dietary requirements e.g. ['vegan', 'halal', 'kosher', 'vegetarian', 'gluten_free']"
+    )
+
     output_language: str = Field(
         default="en",
         description="Output language for final reports ('en', 'ta', 'hi')"

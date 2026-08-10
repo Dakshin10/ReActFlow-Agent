@@ -64,6 +64,14 @@ class DayActivity(BaseModel):
         default=None,
         description="Index into grounded_candidates that sourced this activity for swap validation",
     )
+    activity_tags: dict[str, Any] | None = Field(
+        default=None,
+        description="Serialized ActivityTags dict e.g. {'accessibility_friendly': True, 'family_friendly': True}",
+    )
+    trusted_attribution: str | None = Field(
+        default=None,
+        description="Trust attribution text e.g. 'Recommended by local_expert: Kenji Sato'",
+    )
 
 
 # ---------------------------------------------------------------------------

@@ -183,5 +183,26 @@
     "critic_revisions_used": false,
     "itinerary_word_count": 4,
     "pct_findings_flagged_low_confidence": 0.0
+  },
+  {
+    "timestamp": "2026-08-10T13:56:21.569019+00:00",
+    "query": "Trip to Europe via Frankfurt",
+    "complexity": "standard",
+    "total_cost_usd": 0.00134,
+    "total_latency_s": 4.5,
+    "agents_invoked_count": 6,
+    "agents_invoked": [
+      "Intake",
+      "Merge",
+      "Memory",
+      "Research",
+      "Profile",
+      "Itinerary"
+    ],
+    "retries_used": 0,
+    "replan_used": false,
+    "critic_revisions_used": false,
+    "itinerary_word_count": 4,
+    "pct_findings_flagged_low_confidence": 0.0
   }
 ]

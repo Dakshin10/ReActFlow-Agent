@@ -15,24 +15,14 @@ PROFILE_PATH = "memory/user_profile.json"
 # ---------------------------------------------------
 
 def load_profile():
-
-    if not os.path.exists(
-
-        PROFILE_PATH
-    ):
-
+    if not os.path.exists(PROFILE_PATH):
         return UserProfile()
-
-    with open(
-
-        PROFILE_PATH,
-
-        "r"
-    ) as f:
-
-        data = json.load(f)
-
-    return UserProfile(**data)
+    try:
+        with open(PROFILE_PATH, "r") as f:
+            data = json.load(f)
+        return UserProfile(**data)
+    except Exception:
+        return UserProfile()
 
 # ---------------------------------------------------
 # SAVE PROFILE

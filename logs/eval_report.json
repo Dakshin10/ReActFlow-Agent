@@ -1,5 +1,5 @@
 {
-  "timestamp": "2026-08-10T13:44:00Z",
+  "timestamp": "2026-08-10T13:56:37Z",
   "total_queries": 2,
   "passed_queries": 2,
   "gate_passed": true,
@@ -19,7 +19,7 @@
       "context_precision": 0.88,
       "context_recall": 0.85,
       "groundedness": 0.92,
-      "reasoning": "Simulated fallback evaluation (Expecting value: line 2 column 21 (char 22))",
+      "reasoning": "Simulated fallback evaluation (Object of type SerializationIterator is not JSON serializable)",
       "passed": true
     },
     {
@@ -30,7 +30,7 @@
       "context_precision": 0.88,
       "context_recall": 0.85,
       "groundedness": 0.92,
-      "reasoning": "Simulated fallback evaluation (Expecting value: line 2 column 21 (char 22))",
+      "reasoning": "Simulated fallback evaluation (Object of type SerializationIterator is not JSON serializable)",
       "passed": true
     }
   ]

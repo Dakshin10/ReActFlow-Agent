@@ -611,6 +611,27 @@ def make_workspace_html(workspace_id: str) -> str:
         for act in day.activities:
             conflict_html = '<div class="ws-act-conflict">⚠️ Opening hours conflict</div>' if act.opening_hours_conflict else ""
             transit_html = f'<div class="ws-transit">↕ {act.transit_minutes_from_prev} min transit</div>' if act.transit_minutes_from_prev > 0 else ""
+
+            # Phase 14 Tag Badges
+            badges = []
+            tags = getattr(act, "activity_tags", None) or {}
+            if isinstance(tags, dict):
+                if tags.get("accessibility_friendly") is True:
+                    badges.append('<span class="pcard-src explicit">♿ Accessible</span>')
+                if tags.get("family_friendly") is True:
+                    badges.append('<span class="pcard-src explicit">👨‍👩‍👧 Family</span>')
+                if tags.get("lgbtqia_friendly") is True:
+                    badges.append('<span class="pcard-src explicit">🌈 LGBTQIA+</span>')
+                if tags.get("work_friendly") is True:
+                    badges.append('<span class="pcard-src explicit">💻 Work</span>')
+                for d_tag in tags.get("dietary_compatible", []) or []:
+                    badges.append(f'<span class="pcard-src explicit">🥗 {d_tag.capitalize()}</span>')
+            badges_html = f'<div style="display:flex;gap:4px;flex-wrap:wrap;margin-top:4px;">{"".join(badges)}</div>' if badges else ""
+
+            # Phase 14 Trust Attribution
+            attr_text = getattr(act, "trusted_attribution", None)
+            attr_html = f'<div style="font-size:11px;color:#a78bfa;font-weight:600;margin-top:3px;">🌟 {attr_text}</div>' if attr_text else ""
+
             html += f"""
           {transit_html}
           <div class="ws-activity-row">
@@ -618,6 +639,8 @@ def make_workspace_html(workspace_id: str) -> str:
             <div class="ws-act-body">
               <div class="ws-act-title">{act.title}</div>
               <div class="ws-act-meta">{act.start_time}–{act.end_time} · {act.location or 'No location'} · ₹{act.price_inr:,.0f}</div>
+              {badges_html}
+              {attr_html}
               {conflict_html}
             </div>
           </div>"""

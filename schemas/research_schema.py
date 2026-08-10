@@ -46,6 +46,37 @@ class FindingConfidence(BaseModel):
 
 
 # ---------------------------------------------------
+# ACTIVITY TAGS MODEL (Phase 14 Trust Discovery)
+# ---------------------------------------------------
+
+class ActivityTags(BaseModel):
+    accessibility_friendly: bool | None = Field(
+        default=None,
+        description="True if wheelchair/step-free accessible, False if explicitly not accessible, None if unknown"
+    )
+    family_friendly: bool | None = Field(
+        default=None,
+        description="True if family/kid friendly, False if not suitable for families, None if unknown"
+    )
+    lgbtqia_friendly: bool | None = Field(
+        default=None,
+        description="True if LGBTQIA+ safe space/welcoming, None if unknown"
+    )
+    work_friendly: bool | None = Field(
+        default=None,
+        description="True if wifi/quiet/laptop friendly, None if unknown"
+    )
+    dietary_compatible: list[str] = Field(
+        default_factory=list,
+        description="List of compatible dietary tags e.g. ['vegan', 'halal', 'kosher', 'gluten_free', 'vegetarian']"
+    )
+    source_confidence: float = Field(
+        default=0.5,
+        description="Confidence score for extracted tags between 0.0 and 1.0"
+    )
+
+
+# ---------------------------------------------------
 # RESEARCH RESULT
 # ---------------------------------------------------
 
@@ -61,4 +92,9 @@ class ResearchResult(BaseModel):
     confidence_scores: list[FindingConfidence] = Field(
         default_factory=list,
         description="Confidence tags and category classifications for each finding"
+    )
+
+    activity_tags: list[ActivityTags] = Field(
+        default_factory=list,
+        description="Extracted activity context tags for findings"
     )
