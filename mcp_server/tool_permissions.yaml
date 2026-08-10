@@ -1,0 +1,64 @@
+# mcp_server/tool_permissions.yaml
+# Tool-permission manifest for Vazhikaatti_AI Agent Control Plane (Phase 16).
+# Maps authorized agent_id -> list of permitted tool names.
+
+planner_agent:
+  - tavily_search
+  - serp_search
+  - maps_tool
+  - weather_tool
+  - budget_tool
+  - clothing_tool
+
+intake_agent:
+  - budget_tool
+  - visa_requirement_tool
+
+research_worker:
+  - tavily_search
+  - serp_search
+  - maps_tool
+  - weather_tool
+  - flight_price_tool
+  - visa_requirement_tool
+  - train_search_tool
+  - bus_search_tool
+  - ground_transport_tool
+
+supervisor_agent:
+  - budget_tool
+
+critic_agent:
+  - budget_tool
+
+optimizer_agent:
+  - maps_tool
+  - ground_transport_tool
+
+booking_agent:
+  - hold_booking
+  - confirm_booking
+  - flight_price_tool
+  - train_search_tool
+  - bus_search_tool
+
+savings_agent:
+  - flight_price_tool
+  - train_search_tool
+  - bus_search_tool
+
+group_agent:
+  - budget_tool
+
+disruption_agent:
+  - weather_tool
+  - visa_requirement_tool
+  - flight_price_tool
+  - train_search_tool
+  - bus_search_tool
+  - ground_transport_tool
+
+itinerary_agent:
+  - maps_tool
+  - weather_tool
+  # itinerary_agent is EXPLICITLY NOT AUTHORIZED for hold_booking or confirm_booking!

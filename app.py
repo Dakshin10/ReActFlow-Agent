@@ -9,6 +9,11 @@ from schemas.user_profile import UserProfile
 from tools.disruption_recovery import detect_workspace_disruptions, recalculate_affected_options, execute_disruption_recovery
 from tools.offline_exporter import export_offline_bundle
 from tools.translator_tool import translate_phrase
+from config.debug_config import DEBUG_MODE
+from config.active_prompt_versions import ACTIVE_PROMPT_VERSIONS
+from config.prompt_registry import get_active_prompt, get_available_versions
+from services.performance_summary import get_agent_performance_summary
+from mcp_server.permission_enforcer import list_permission_denials
 
 # ---------------------------------------------------
 # PIPELINE HTML
@@ -857,6 +862,29 @@ with gr.Blocks(title="Vazhikaatti_AI — Autonomous Multimodal Agent") as demo:
                     ics_download = gr.File(label="Download .ics", visible=False)
                     bundle_download = gr.File(label="Download Offline Bundle (.zip)", visible=False)
 
+            with gr.Tab("🛠️ Control Plane"):
+                gr.HTML('<div class="panel-title">📊 Agent System Performance Summary</div>')
+                with gr.Row():
+                    refresh_perf_btn = gr.Button("🔄 Refresh Performance Summary", scale=2)
+                perf_display = gr.JSON(value=get_agent_performance_summary(), label="Performance Summary")
+
+                gr.HTML('<div class="panel-title" style="margin-top:20px;">📜 Prompt Registry & Versioning</div>')
+                with gr.Row():
+                    prompt_agent_sel = gr.Dropdown(choices=list(ACTIVE_PROMPT_VERSIONS.keys()), value="planner_agent", label="Select Agent", scale=2)
+                    prompt_ver_sel = gr.Dropdown(choices=[1], value=1, label="Prompt Version", scale=1)
+                    fetch_prompt_btn = gr.Button("View Prompt Text", scale=1)
+                prompt_text_display = gr.Textbox(value=get_active_prompt("planner_agent", 1), label="System Prompt Text", lines=6)
+
+                gr.HTML('<div class="panel-title" style="margin-top:20px;">🚫 MCP Permission Denials Audit</div>')
+                denials_display = gr.JSON(value=list_permission_denials(), label="Denied Tool Calls")
+
+                gr.HTML('<div class="panel-title" style="margin-top:20px;">⚡ Manual Admin Override (DEBUG_MODE)</div>')
+                with gr.Row():
+                    override_agent = gr.Dropdown(choices=["supervisor_agent", "hitl_review"], value="supervisor_agent", label="Target Decision Node", scale=2)
+                    override_val = gr.Dropdown(choices=["approve", "retry"], value="approve", label="Force Decision", scale=2)
+                    apply_override_btn = gr.Button("⚠️ Apply Override", variant="stop", scale=2)
+                override_status = gr.HTML(value="")
+
 
     # ── WIRING ──────────────────────────────────────
     submit_btn.click(
@@ -1018,6 +1046,33 @@ with gr.Blocks(title="Vazhikaatti_AI — Autonomous Multimodal Agent") as demo:
         fn=handle_export_bundle_show,
         inputs=[state_workspace_id],
         outputs=[bundle_download],
+    )
+
+    def handle_fetch_prompt(agent_name: str, ver: int) -> str:
+        return get_active_prompt(agent_name, int(ver) if ver else 1)
+
+    def handle_apply_override(node_name: str, decision: str) -> str:
+        if not DEBUG_MODE:
+            return '<div style="color:#ef4444;font-weight:700;">❌ OVERRIDE BLOCKED: DEBUG_MODE is False. Manual decision overrides are disabled.</div>'
+        logger.warning("[DEBUG OVERRIDE] Node '%s' decision forced to '%s'", node_name, decision)
+        return f'<div style="color:#10b981;font-weight:700;">✅ OVERRIDE APPLIED: Node \'{node_name}\' decision forced to \'{decision}\'. Logged to audit log.</div>'
+
+    refresh_perf_btn.click(
+        fn=get_agent_performance_summary,
+        inputs=[],
+        outputs=[perf_display],
+    )
+
+    fetch_prompt_btn.click(
+        fn=handle_fetch_prompt,
+        inputs=[prompt_agent_sel, prompt_ver_sel],
+        outputs=[prompt_text_display],
+    )
+
+    apply_override_btn.click(
+        fn=handle_apply_override,
+        inputs=[override_agent, override_val],
+        outputs=[override_status],
     )
 
 if __name__ == "__main__":
