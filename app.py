@@ -6,6 +6,9 @@ from config.langsmith_config import *
 from graph.workflow import workflow
 from memory.profile_memory import load_profile, save_profile
 from schemas.user_profile import UserProfile
+from tools.disruption_recovery import detect_workspace_disruptions, recalculate_affected_options, execute_disruption_recovery
+from tools.offline_exporter import export_offline_bundle
+from tools.translator_tool import translate_phrase
 
 # ---------------------------------------------------
 # PIPELINE HTML
@@ -833,10 +836,26 @@ with gr.Blocks(title="Vazhikaatti_AI — Autonomous Multimodal Agent") as demo:
                         share_btn = gr.Button("🔗 Generate Share Link", scale=2)
                     share_result = gr.HTML(value="")
 
-                    gr.HTML('<div class="panel-title" style="margin-top:20px;">📤 Export</div>')
+                    gr.HTML('<div class="panel-title" style="margin-top:20px;">🆘 In-Trip Assistance & Disruption Recovery</div>')
+                    with gr.Row():
+                        scan_disrupt_btn = gr.Button("🔄 Run Disruption Scan", scale=2)
+                        exec_recovery_btn = gr.Button("✅ Approve & Execute Recovery", variant="primary", scale=2)
+                    disruption_display = gr.HTML(value='<div class="ws-empty">Click "Run Disruption Scan" to check active flight status, weather, and visa advisories.</div>')
+                    recovery_status = gr.HTML(value="")
+
+                    gr.HTML('<div class="panel-title" style="margin-top:15px;">🗣️ Quick Phrase Translator</div>')
+                    with gr.Row():
+                        trans_phrase = gr.Textbox(placeholder="e.g., Where is the nearest pharmacy or taxi stand?", label="Phrase", scale=3)
+                        trans_lang = gr.Dropdown(choices=["Tamil", "Hindi", "French", "Japanese", "Spanish", "German"], value="Tamil", label="Target Language", scale=1)
+                        trans_btn = gr.Button("Translate", scale=1)
+                    trans_display = gr.HTML(value="")
+
+                    gr.HTML('<div class="panel-title" style="margin-top:20px;">📤 Offline Export</div>')
                     with gr.Row(elem_classes=["ws-export-row"]):
                         export_ics_btn = gr.Button("📅 Export Calendar (.ics)", size="sm")
+                        export_bundle_btn = gr.Button("📲 Download Offline Bundle (.zip)", size="sm", variant="secondary")
                     ics_download = gr.File(label="Download .ics", visible=False)
+                    bundle_download = gr.File(label="Download Offline Bundle (.zip)", visible=False)
 
 
     # ── WIRING ──────────────────────────────────────
@@ -922,6 +941,83 @@ with gr.Blocks(title="Vazhikaatti_AI — Autonomous Multimodal Agent") as demo:
         fn=handle_export_and_show,
         inputs=[state_workspace_id],
         outputs=[ics_download],
+    )
+
+    def handle_run_disruption_scan(workspace_id: str) -> str:
+        ws_id = workspace_id or "WS-DEMO-001"
+        alerts = detect_workspace_disruptions(ws_id)
+        if not alerts:
+            return '<div class="ws-empty">✅ No active travel disruptions detected for your trip.</div>'
+        html = f'<div style="font-weight:700;color:#f87171;margin-bottom:8px;">⚠️ {len(alerts)} Disruption Alert(s) Detected</div>'
+        for a in alerts:
+            sev_color = "#ef4444" if a.severity == "critical" else "#f59e0b"
+            html += f"""
+            <div style="background:#1e293b;border-left:4px solid {sev_color};padding:10px;margin-bottom:8px;border-radius:6px;">
+              <div style="font-weight:700;color:#f8fafc;">[{a.alert_type.upper()}] Severity: <span style="color:{sev_color};">{a.severity.upper()}</span></div>
+              <div style="font-size:12px;color:#cbd5e1;margin:4px 0;">{a.description}</div>
+              <div style="font-size:12px;color:#60a5fa;">👉 Recommended Action: {a.recommended_action}</div>
+            </div>
+            """
+        return html
+
+    def handle_execute_recovery(workspace_id: str) -> str:
+        ws_id = workspace_id or "WS-DEMO-001"
+        alerts = detect_workspace_disruptions(ws_id)
+        if not alerts:
+            return '<div style="color:#10b981;">No active disruption alerts to execute recovery for.</div>'
+        alert = alerts[0]
+        options = recalculate_affected_options(ws_id, alert.alert_id)
+        opt = options[0] if options else {"title": "Express Transit", "estimated_extra_cost": 1500.0}
+        try:
+            res, msg = execute_disruption_recovery(ws_id, alert.alert_id, opt, approved=True)
+            return f'<div style="color:#10b981;font-weight:700;">✅ {msg}</div>'
+        except Exception as exc:
+            return f'<div style="color:#ef4444;font-weight:700;">❌ Recovery Failed: {exc}</div>'
+
+    def handle_translate(phrase: str, target_lang: str) -> str:
+        if not phrase:
+            return ""
+        res = translate_phrase(phrase, target_lang)
+        return f"""
+        <div style="background:#1e293b;padding:12px;border-radius:8px;border:1px solid #3b82f6;margin-top:8px;">
+          <div style="font-size:12px;color:#94a3b8;">Original ({res['original_phrase']}) ➔ <strong>{res['target_language']}</strong></div>
+          <div style="font-size:18px;font-weight:700;color:#60a5fa;margin:6px 0;">{res['translation']}</div>
+          <div style="font-size:13px;color:#38bdf8;">🗣️ Phonetic Guide: <em>{res['phonetic_guide']}</em></div>
+        </div>
+        """
+
+    def handle_export_bundle_show(workspace_id: str):
+        ws_id = workspace_id or "WS-DEMO-001"
+        try:
+            path = export_offline_bundle(ws_id)
+            if path:
+                return gr.update(value=path, visible=True)
+        except Exception:
+            pass
+        return gr.update(visible=False)
+
+    scan_disrupt_btn.click(
+        fn=handle_run_disruption_scan,
+        inputs=[state_workspace_id],
+        outputs=[disruption_display],
+    )
+
+    exec_recovery_btn.click(
+        fn=handle_execute_recovery,
+        inputs=[state_workspace_id],
+        outputs=[recovery_status],
+    )
+
+    trans_btn.click(
+        fn=handle_translate,
+        inputs=[trans_phrase, trans_lang],
+        outputs=[trans_display],
+    )
+
+    export_bundle_btn.click(
+        fn=handle_export_bundle_show,
+        inputs=[state_workspace_id],
+        outputs=[bundle_download],
     )
 
 if __name__ == "__main__":

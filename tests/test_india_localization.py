@@ -65,6 +65,6 @@ class TestWhatsAppAndDisruption:
         assert res["status"] in ("sent", "simulated_success")
 
     def test_disruption_agent_no_disruption(self):
-        alert = check_trip_disruptions(destination="Pune", travel_dates="2026-12-01")
-        assert alert.disruption_detected is False
-        assert alert.severity == "NONE"
+        alerts = check_trip_disruptions(destination="Pune", travel_dates="2026-12-01")
+        assert isinstance(alerts, list)
+        assert len(alerts) == 0

@@ -15,6 +15,7 @@ Hierarchy:
 
 from __future__ import annotations
 
+import time
 import uuid
 from typing import Any, Literal
 
@@ -175,5 +176,11 @@ class TripWorkspace(BaseModel):
     )
 
     # --- Timestamps ---
-    created_at: str = Field(description="ISO-8601 creation timestamp")
-    updated_at: str = Field(description="ISO-8601 last-updated timestamp")
+    created_at: str = Field(
+        default_factory=lambda: time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime()),
+        description="ISO-8601 creation timestamp",
+    )
+    updated_at: str = Field(
+        default_factory=lambda: time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime()),
+        description="ISO-8601 last-updated timestamp",
+    )
