@@ -42,12 +42,12 @@ COPY --chown=appuser:appuser . /app
 
 USER appuser
 
-# Expose Gradio UI port
+# Expose Streamlit UI port
 EXPOSE 7860
 
 # Healthcheck endpoint
 HEALTHCHECK --interval=30s --timeout=5s --start-period=10s --retries=3 \
-    CMD curl -f http://localhost:7860/ || exit 1
+    CMD curl -f http://localhost:7860/_stcore/health || exit 1
 
-# Launch main application
-CMD ["python", "app.py"]
+# Launch main Streamlit application
+CMD ["streamlit", "run", "streamlit_app.py", "--server.port=7860", "--server.address=0.0.0.0", "--server.headless=true"]
