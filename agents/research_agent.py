@@ -231,7 +231,7 @@ def run_research(task: str) -> ResearchResult:
             if url: seen_urls.add(url)
             snippet = (r.get("snippet") or "")[:200]
             title = r.get("title", "")
-            condensed_google.append({"title": title, "link": url, "snippet": snippet})
+            condensed_google.append({"title": title, "url": url, "snippet": snippet})
             sources.append(Source(title=title, url=url, content=snippet))
 
     # 4. LLM Synthesis

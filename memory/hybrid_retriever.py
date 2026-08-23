@@ -23,7 +23,7 @@ import logging
 import math
 import warnings
 from datetime import datetime, timezone
-from typing import Optional
+from typing import Any, Optional
 
 from langchain_core.documents import Document
 

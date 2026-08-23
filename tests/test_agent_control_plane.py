@@ -89,7 +89,7 @@ def test_supplier_fallback_chain_handles_all_sources_down():
 
     # Step 2: Primary & Secondary both fail -> falls back to Stale Cache
     def primary_fail():
-        raise RuntimeError("Primary Amadeus API Connection Refused")
+        raise RuntimeError("Primary Flight Search API Connection Refused")
 
     def secondary_fail():
         raise RuntimeError("Secondary Skyscanner API Timeout")

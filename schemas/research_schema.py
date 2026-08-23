@@ -12,9 +12,9 @@ from pydantic import BaseModel, Field
 # ---------------------------------------------------
 
 class Source(BaseModel):
-    title: str
-    url: str
-    content: str
+    title: str = ""
+    url: str = ""
+    content: str = ""
 
 
 # ---------------------------------------------------

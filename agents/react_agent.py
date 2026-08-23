@@ -11,7 +11,9 @@ from tools.weather_tool import weather_tool
 from tools.budget_tool import budget_tool
 from tools.clothing_tool import clothing_tool
 
-from prompts.system_prompt import SYSTEM_PROMPT
+from config.prompt_registry import get_active_prompt
+
+SYSTEM_PROMPT = get_active_prompt("react_agent")
 
 from memory.memory_manager import memory
 

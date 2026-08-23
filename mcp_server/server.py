@@ -10,7 +10,7 @@ Exposes tools over HTTP Streamable transport:
   4. weather_tool           — Weather info lookup
   5. budget_tool            — Travel budget estimator
   6. clothing_tool          — Clothing recommendations by weather
-  7. flight_price_tool      — Amadeus Sandbox flight offer lookup
+  7. flight_price_tool      — SerpAPI Google Flights lookup
   8. visa_requirement_tool  — Passport visa requirement lookup (bundled dataset)
 
 Runs as a persistent HTTP service (default host: 0.0.0.0, port: 8765).
@@ -191,7 +191,7 @@ def clothing_tool(weather: str) -> list[str] | dict:
 
 @mcp.tool(
     name="flight_price_tool",
-    description="Search flight price offers between IATA airport codes on a specific date via Amadeus API Sandbox.",
+    description="Search flight price offers between IATA airport codes on a specific date via SerpAPI Google Flights and Tavily search fallback.",
 )
 def flight_price_tool(
     origin: str,

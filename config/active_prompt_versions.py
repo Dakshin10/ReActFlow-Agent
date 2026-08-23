@@ -21,4 +21,5 @@ ACTIVE_PROMPT_VERSIONS: dict[str, int] = {
     "disruption_agent": 1,
     "vision_agent": 1,
     "trust_recommendation_agent": 1,
+    "react_agent": 1,
 }
