@@ -23,14 +23,14 @@ def test_make_status_notice():
     assert "Supervisor Approved" in notice_approve
 
     notice_paused = make_status_notice("", "", 0, is_paused=True)
-    assert "Human-in-the-Loop Review Required" in notice_paused
+    assert "Safety Checkpoint Reached" in notice_paused
 
     notice_clarify = make_status_notice("", "", 0, is_clarification=True)
-    assert "Missing Critical Fields" in notice_clarify
+    assert "Missing Critical Details" in notice_clarify
 
 def test_make_profile_html():
     empty_html = make_profile_html({})
-    assert "Run an agent query to extract your traveler profile" in empty_html
+    assert "Enter a travel request to extract your traveler profile" in empty_html
 
     sample_profile = {
         "budget_style": "Backpacker",
@@ -42,12 +42,12 @@ def test_make_profile_html():
     profile_html = make_profile_html(sample_profile)
     assert "Backpacker" in profile_html
     assert "Japan, Iceland" in profile_html
-    assert "Explicit text" in profile_html
-    assert "Inferred from photos" in profile_html
+    assert "Stated Preference" in profile_html
+    assert "System Inferred" in profile_html
 
 def test_make_memories_html():
     empty_html = make_memories_html([])
-    assert "No memories retrieved yet" in empty_html
+    assert "Memory store empty" in empty_html
 
     mem_html = make_memories_html(["Loves bullet trains in Tokyo", "Prefers hostels under $50"])
     assert "Loves bullet trains in Tokyo" in mem_html
@@ -55,7 +55,7 @@ def test_make_memories_html():
 
 def test_make_research_html():
     empty_html = make_research_html([], [], [])
-    assert "Research insights will appear here" in empty_html
+    assert "Research findings and source links will populate here" in empty_html
 
     tasks = ["Flight price scan", "Weather check"]
     findings = ["Flights starting at $450"]
@@ -74,14 +74,14 @@ def test_make_hitl_review_html():
         {"category": "visa", "confidence": 0.95, "finding": "Visa on arrival required for destination."}
     ]
     hitl_html = make_hitl_review_html(flagged)
-    assert "SAFETY CRITICAL FACTS REQUIRING REVIEW" in hitl_html.upper()
+    assert "SAFETY CHECKPOINT" in hitl_html.upper()
     assert "VISA" in hitl_html
     assert "95%" in hitl_html
     assert "Visa on arrival required for destination." in hitl_html
 
 def test_make_workspace_and_notes_html():
     ws_html = make_workspace_html("")
-    assert "Run an agent query to auto-create your editable workspace" in ws_html
+    assert "Run an agent request to initialize your persistent trip control room" in ws_html
 
     notes_html = make_notes_html("")
-    assert "No notes yet" in notes_html
+    assert "No collaboration notes recorded yet" in notes_html
