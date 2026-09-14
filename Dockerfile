@@ -30,7 +30,7 @@ RUN apt-get update && apt-get install -y --no-install-recommends \
 
 # Create non-root user
 RUN useradd -m -u 1000 appuser && \
-    mkdir -p /app/logs /app/graph_db && \
+    mkdir -p /app/logs /app/data /app/graph_db && \
     chown -R appuser:appuser /app
 
 # Copy installed python packages from builder
@@ -42,12 +42,12 @@ COPY --chown=appuser:appuser . /app
 
 USER appuser
 
-# Expose Streamlit UI port
-EXPOSE 7860
+# Expose FastAPI backend port
+EXPOSE 8000
 
 # Healthcheck endpoint
 HEALTHCHECK --interval=30s --timeout=5s --start-period=10s --retries=3 \
-    CMD curl -f http://localhost:7860/_stcore/health || exit 1
+    CMD curl -f http://localhost:8000/ || exit 1
 
-# Launch main Streamlit application
-CMD ["streamlit", "run", "streamlit_app.py", "--server.port=7860", "--server.address=0.0.0.0", "--server.headless=true"]
+# Launch FastAPI Uvicorn application server
+CMD ["uvicorn", "api.app:app", "--host", "0.0.0.0", "--port", "8000"]

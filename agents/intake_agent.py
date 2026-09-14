@@ -16,18 +16,14 @@ from typing import Literal
 from dotenv import load_dotenv
 load_dotenv()
 
-from langchain_groq import ChatGroq
+from config.model_provider import get_llm
 from langchain_core.prompts import ChatPromptTemplate
 from pydantic import BaseModel, Field
 
 logger = logging.getLogger("intake_agent")
 
-# Initialize Intake LLM (Groq Llama-3.3-70B-Versatile)
-intake_llm = ChatGroq(
-    model="llama-3.3-70b-versatile",
-    temperature=0.1,
-    max_retries=6,
-)
+# Initialize Intake LLM via central model provider (Groq + Ollama fallback)
+intake_llm = get_llm(model_name="llama-3.1-8b-instant", temperature=0.1)
 
 
 class TripConstraints(BaseModel):

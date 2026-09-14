@@ -33,6 +33,8 @@ fastmcp
 mcp
 tenacity
 nest-asyncio
+fastapi
+uvicorn
 
 # Phase 5 Observability & Eval dependencies
 opentelemetry-api

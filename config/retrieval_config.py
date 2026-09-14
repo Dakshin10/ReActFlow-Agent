@@ -57,3 +57,24 @@ LANE_WEIGHTS: dict[str, float] = {
     "semantic":   1.2,   # accumulated destination facts
     "episodic":   1.0,   # session-local findings
 }
+
+# -----------------------------------------------------------------------
+# Distributed Redis Cache Configuration
+# -----------------------------------------------------------------------
+import os
+
+RAG_CACHE_ENABLED: bool = os.getenv("RAG_CACHE_ENABLED", "true").lower() in ("true", "1", "yes")
+REDIS_URL: str = os.getenv("REDIS_URL", "redis://localhost:6379/0")
+REDIS_TIMEOUT: float = float(os.getenv("REDIS_TIMEOUT", "0.5"))  # Max 500ms for cache lookup
+RAG_INDEX_VERSION: str = os.getenv("RAG_INDEX_VERSION", "v1.0")
+
+# -----------------------------------------------------------------------
+# Graph Repository & Neo4j Configuration
+# -----------------------------------------------------------------------
+GRAPH_BACKEND: str = os.getenv("GRAPH_BACKEND", "networkx").lower()  # "networkx" | "neo4j"
+NEO4J_URI: str = os.getenv("NEO4J_URI", "bolt://localhost:7687")
+NEO4J_USER: str = os.getenv("NEO4J_USER", "neo4j")
+NEO4J_PASSWORD: str = os.getenv("NEO4J_PASSWORD", "password")
+NEO4J_DATABASE: str = os.getenv("NEO4J_DATABASE", "neo4j")
+
+

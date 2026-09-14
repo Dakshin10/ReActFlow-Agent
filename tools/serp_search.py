@@ -9,7 +9,7 @@ from __future__ import annotations
 import os
 import httpx
 from dotenv import load_dotenv
-from langchain.tools import tool
+from langchain_core.tools import tool
 
 load_dotenv()
 

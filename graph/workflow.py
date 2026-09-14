@@ -22,63 +22,26 @@ from memory.rag_memory import (
 
 from memory.profile_memory import (
     load_profile,
-    save_profile
+    save_profile,
+    get_lightweight_preferences,
+    should_trigger_deep_memory
 )
 
 from memory.graph_store import graph_store
-from memory.memory_manager import memory
+from memory.memory_manager import memory, memory_manager_agent
+from agents.rag_evaluator import rag_evaluator
+from services.rag_telemetry import rag_telemetry_tracker
+from memory.procedural_learning import procedural_memory_learner
 from agents.hitl_agent import get_flagged_findings, process_review_decisions
 from langgraph.types import interrupt
 
 from config.retrieval_config import LANE_WEIGHTS
 
+from schemas.state import GraphState
+
 # ---------------------------------------------------
 # STATE DEFINITIONS
 # ---------------------------------------------------
-
-class GraphState(TypedDict):
-    user_query: str
-    tasks: list
-    # operator.add reducers — safe parallel merge across Send() branches
-    research_results: Annotated[list, operator.add]
-    sources: Annotated[list, operator.add]
-    retrieved_memories: list
-    supervisor_feedback: str
-    retry_count: int
-    decision: str
-    itinerary: str
-    user_profile: dict
-    agent_logs: Annotated[list, operator.add]
-    final_response: str
-
-    # --- New fields (Phase 1 upgrade) ---
-    # Plain scalars — NOT parallel-write targets, so no Annotated needed.
-    complexity: str                 # "simple" | "standard" | "complex"
-    skip_agents: list               # agents to skip (set by orchestrator)
-    extra_research_passes: int      # remaining extra passes for COMPLEX queries
-    replan_context: str             # injected finding text when replanning
-    replan_used: bool               # caps replanning at 1 per run
-    critic_feedback: list           # missing_elements from CriticDecision
-    critic_revision_used: bool      # caps critic revision at 1 per run
-
-    # --- HITL fields (Phase 4 upgrade) ---
-    confidence_scores: Annotated[list, operator.add]
-    human_review_items: list
-    is_paused: bool
-
-    # --- Multimodal fields (Phase 6 upgrade) ---
-    uploaded_images: list           # List of uploaded image file paths or base64 data URLs
-
-    # --- Phase 9 Multimodal Transport fields ---
-    route_options: Annotated[list, operator.add]
-
-    # --- Intake & Constraint fields (Phase 8 upgrade) ---
-    trip_constraints: dict          # Extracted TripConstraints dict
-    critical_ambiguous_fields: list # List of missing critical fields requiring clarification
-
-    # --- Phase 13 Workspace ---
-    workspace_id: str               # ID of the auto-created TripWorkspace after run
-
 
 class ResearchState(TypedDict):
     task: str
@@ -255,14 +218,21 @@ def _retrieve_all_lanes(query: str) -> list[str]:
 
 
 def memory_node(state):
-    formatted_memories = _retrieve_all_lanes(state["user_query"])
+    query = state.get("user_query", "")
+    use_deep = should_trigger_deep_memory(query, state)
+
+    if use_deep:
+        formatted_memories = _retrieve_all_lanes(query)
+        pref_memories = get_lightweight_preferences()
+        formatted_memories = pref_memories + formatted_memories
+        log_msg = f"🧠 Memory Agent retrieved {len(formatted_memories)} memories (DEEP: 3-lane vector + profile)."
+    else:
+        formatted_memories = get_lightweight_preferences()
+        log_msg = f"⚡ Memory Agent (LIGHTWEIGHT DEFAULT) retrieved {len(formatted_memories)} preference rules."
 
     return {
         "retrieved_memories": formatted_memories,
-        "agent_logs": [
-            f"🧠 Memory Agent retrieved {len(formatted_memories)} memories "
-            "(episodic + semantic + procedural, weighted merge)."
-        ]
+        "agent_logs": [log_msg]
     }
 
 # ---------------------------------------------------
@@ -271,14 +241,21 @@ def memory_node(state):
 # ---------------------------------------------------
 
 def memory_simple_node(state):
-    formatted_memories = _retrieve_all_lanes(state["user_query"])
+    query = state.get("user_query", "")
+    use_deep = should_trigger_deep_memory(query, state)
+
+    if use_deep:
+        formatted_memories = _retrieve_all_lanes(query)
+        pref_memories = get_lightweight_preferences()
+        formatted_memories = pref_memories + formatted_memories
+        log_msg = f"🧠 Memory Agent (SIMPLE-DEEP) retrieved {len(formatted_memories)} memories."
+    else:
+        formatted_memories = get_lightweight_preferences()
+        log_msg = f"⚡ Memory Agent (SIMPLE LIGHTWEIGHT DEFAULT) retrieved {len(formatted_memories)} preference rules."
 
     return {
         "retrieved_memories": formatted_memories,
-        "agent_logs": [
-            f"🧠 Memory Agent (SIMPLE) retrieved {len(formatted_memories)} memories "
-            "(episodic + semantic + procedural, weighted merge)."
-        ]
+        "agent_logs": [log_msg]
     }
 
 # ---------------------------------------------------
@@ -427,11 +404,10 @@ def research_node(state: ResearchState):
             "url": source.url
         })
 
-    # Fire-and-forget: incrementally populate the travel knowledge graph
-    graph_store.ingest_findings(findings)
-
-    # Optional: append graph multi-hop results for proximity queries
-    findings = _proximity_query_if_needed(state["task"], findings)
+    # Optional Enrichment Service: Graph RAG (enabled via enable_graph_enrichment flag)
+    if state.get("enable_graph_enrichment", False):
+        graph_store.ingest_findings(findings)
+        findings = _proximity_query_if_needed(state["task"], findings)
 
     return {
         "research_results": findings,
@@ -465,11 +441,12 @@ def simple_research_node(state):
             "url": source.url
         })
 
-    # Fire-and-forget graph ingestion
-    graph_store.ingest_findings(result.findings)
-
-    # Optional graph proximity augmentation
-    findings = _proximity_query_if_needed(task, result.findings)
+    # Optional Enrichment Service: Graph RAG (enabled via enable_graph_enrichment flag)
+    if state.get("enable_graph_enrichment", False):
+        graph_store.ingest_findings(result.findings)
+        findings = _proximity_query_if_needed(task, result.findings)
+    else:
+        findings = result.findings
 
     return {
         "research_results": findings,
@@ -500,8 +477,12 @@ def merge_node(state):
 
 def supervisor_node(state):
     decision = supervisor_agent.invoke({
-        "user_query": state["user_query"],
-        "research_results": state["research_results"]
+        "user_query": state.get("user_query", ""),
+        "research_results": state.get("research_results", []),
+        "tasks": state.get("tasks", []),
+        "verified_claims": state.get("verified_claims", []),
+        "confidence_scores": state.get("confidence_scores", []),
+        "retry_count": state.get("retry_count", 0),
     })
 
     current_retry = state.get("retry_count", 0)
@@ -665,7 +646,7 @@ def replan_router(state):
     if get_flagged_findings(state):
         return "human_review"
 
-    return "itinerary"
+    return "itinerary_gen"
 
 # ---------------------------------------------------
 # HUMAN REVIEW NODE (HITL Safety Escalation)
@@ -835,34 +816,51 @@ def summarizer_node(state):
         "itinerary": state["itinerary"]
     })
 
-    # Save full response to semantic lane (accumulated destination knowledge)
-    save_memory(
-        f"""User Query:\n{state['user_query']}\n\nFinal Response:\n{response.content}""",
-        lane="semantic",
+    # 1. RAG Evaluation Agent Assessment
+    eval_res = rag_evaluator.evaluate_response(
+        user_query=state["user_query"],
+        generated_answer=response.content,
+        evidence_items=state.get("evidence_items", []),
+        contradictions=state.get("conflicting_claims", []),
+        user_constraints=state.get("user_constraints", {}),
     )
 
-    # If critic approved the itinerary (verdict == pass), also record the
-    # itinerary structure as a procedural pattern for future similar trips.
+    # 2. Production Telemetry Logging
+    telemetry_rec = rag_telemetry_tracker.log_retrieval_cycle(
+        query=state["user_query"],
+        transformed_query=state.get("normalized_goal", state["user_query"]),
+        result_count=len(raw_results),
+        evidence_count=len(state.get("evidence_items", [])),
+        contradiction_count=len(state.get("conflicting_claims", [])),
+        retry_count=state.get("retry_count", 0),
+        final_evaluation_score=eval_res.overall_score,
+    )
+
+    # 3. Post-Synthesis Memory Management (Selective future-value persistence)
     critic_logs = state.get("agent_logs", [])
     critic_passed = any(
         "Critic verdict: [PASS]" in log for log in critic_logs
     )
-    if critic_passed and state.get("itinerary"):
-        pattern_text = (
-            f"Successful itinerary pattern for: {state['user_query']}\n"
-            f"Complexity: {state.get('complexity', 'standard')}\n"
-            f"Profile: {state.get('user_profile', {})}\n\n"
-            f"Itinerary structure:\n{state['itinerary'][:2000]}"
-        )
-        save_memory(pattern_text, lane="procedural")
 
-    # Save session findings to episodic lane for within-session continuity
+    mem_candidates = [
+        f"Destination knowledge for '{state['user_query']}': {response.content[:300]}",
+    ]
     if state.get("research_results"):
-        episodic_text = (
-            f"Session research for: {state['user_query']}\n"
-            + "\n".join(str(r) for r in state["research_results"][:10])
+        mem_candidates.append(f"Research findings for '{state['user_query']}': {state['research_results'][0][:200]}")
+
+    memory_manager_agent.evaluate_and_store_candidates(mem_candidates)
+
+    # 4. Procedural Memory Learning (extract & generalize planning strategy)
+    if critic_passed and state.get("itinerary"):
+        pat = procedural_memory_learner.extract_procedural_pattern(
+            itinerary_text_or_dict=state["itinerary"],
+            user_profile=state.get("user_profile"),
         )
-        save_memory(episodic_text, lane="episodic")
+        procedural_memory_learner.store_pattern(pat)
+
+    # Ingest findings into graph store
+    if state.get("research_results"):
+        graph_store.ingest_findings(state["research_results"])
 
     # Phase 5 OTLP Run Summary Metrics Emission
     try:
@@ -893,11 +891,12 @@ def summarizer_node(state):
 
     return {
         "final_response": response.content,
+        "evaluation_result": eval_res.model_dump() if hasattr(eval_res, "model_dump") else eval_res.dict(),
+        "evaluation_score": eval_res.overall_score,
         "agent_logs": [
-            "📝 Summarizer Agent generated final report. "
-            "Saved to semantic lane" +
-            ("; procedural pattern recorded" if critic_passed else "") +
-            "; episodic session saved."
+            f"📝 Summarizer Agent generated final report. "
+            f"RAG Evaluation: {eval_res.recommended_action} (Score: {eval_res.overall_score:.2f}). "
+            f"Telemetry logged ({telemetry_rec.request_id})."
         ]
     }
 
@@ -992,7 +991,7 @@ graph.add_node("merge",                merge_node)
 graph.add_node("supervisor",           supervisor_node)
 graph.add_node("replan_check",         replan_check_node)
 graph.add_node("human_review",         human_review_node)
-graph.add_node("itinerary",            itinerary_node)
+graph.add_node("itinerary_gen",        itinerary_node)
 graph.add_node("itinerary_revise",     itinerary_revision_node)
 graph.add_node("critic",               critic_node)
 graph.add_node("summarizer",           summarizer_node)
@@ -1070,12 +1069,12 @@ graph.add_conditional_edges(
         "planner":      "planner",
         "profile":      "profile",
         "human_review": "human_review",
-        "itinerary":    "itinerary",
+        "itinerary":    "itinerary_gen",
     }
 )
 
 # Human Review → Itinerary
-graph.add_edge("human_review", "itinerary")
+graph.add_edge("human_review", "itinerary_gen")
 
 # ---- SIMPLE path ----
 
@@ -1088,7 +1087,7 @@ graph.add_edge("simple_research", "supervisor")
 # ---- Shared downstream path ----
 
 # Itinerary → Critic
-graph.add_edge("itinerary", "critic")
+graph.add_edge("itinerary_gen", "critic")
 
 # Critic → Summarizer (pass/cap) or Itinerary Revision (revise)
 graph.add_conditional_edges(
@@ -1101,7 +1100,7 @@ graph.add_conditional_edges(
 )
 
 # Itinerary Revision → Itinerary (re-run with critic feedback)
-graph.add_edge("itinerary_revise", "itinerary")
+graph.add_edge("itinerary_revise", "itinerary_gen")
 
 # Summarizer → Workspace (auto-create persistent workspace) → END
 graph.add_edge("summarizer", "workspace")

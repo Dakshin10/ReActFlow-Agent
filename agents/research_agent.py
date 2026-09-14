@@ -16,7 +16,7 @@ from typing import Any
 from dotenv import load_dotenv
 load_dotenv()
 
-from langchain_groq import ChatGroq
+from config.model_provider import get_llm
 from langchain_core.prompts import ChatPromptTemplate
 from pydantic import BaseModel, Field
 
@@ -30,17 +30,9 @@ logger = logging.getLogger("research_agent")
 # LLM CONFIG
 # ---------------------------------------------------
 
-decomp_llm = ChatGroq(
-    model="llama-3.1-8b-instant",
-    temperature=0.2,
-    max_retries=6,
-)
+decomp_llm = get_llm(model_name="llama3-8b-8192", temperature=0.2)
 
-synthesis_llm = ChatGroq(
-    model="llama-3.3-70b-versatile",
-    temperature=0,
-    max_retries=6,
-)
+synthesis_llm = get_llm(model_name="llama3-8b-8192", temperature=0)
 
 # ---------------------------------------------------
 # QUERY DECOMPOSITION SCHEMA & CHAIN
@@ -111,23 +103,43 @@ Google Search Results:
 ])
 
 
-def compute_finding_confidence(fc: FindingConfidence) -> FindingConfidence:
+def compute_finding_confidence(fc: FindingConfidence, sources: list[Source] | None = None) -> FindingConfidence:
     """
-    Computes confidence score and human review flag based on heuristic:
-      - Any contradiction: capped at 0.4
-      - 1 source: 0.5
-      - 2 sources: 0.75
-      - 3+ sources: 0.9
+    Computes confidence score and human review flag based on multi-signal calculation:
+      - Source Authority: evaluated across supporting sources when provided
+      - Agreement: penalized if contradictions exist (0.4 vs 1.0)
+      - Source Count: 1 source (0.5), 2 sources (0.75), 3+ sources (0.9)
+      - Composite formula via services.source_authority.calculate_composite_confidence
       - requires_human_review: True if category != 'general' AND confidence < CONFIDENCE_THRESHOLD
     """
-    if fc.has_contradictions:
-        confidence = 0.4
-    elif fc.source_count >= 3:
-        confidence = 0.9
-    elif fc.source_count == 2:
-        confidence = 0.75
+    from services.source_authority import evaluate_source_authority, calculate_composite_confidence, AUTHORITY_SCORES
+
+    if sources is not None and len(sources) > 0:
+        agreement_score = 0.4 if fc.has_contradictions else 1.0
+        auth_scores = [
+            evaluate_source_authority(s.url)["score"] if getattr(s, "url", "") else AUTHORITY_SCORES.get(getattr(s, "authority", SourceAuthority.UNKNOWN), 0.5)
+            for s in sources
+        ]
+        avg_authority = sum(auth_scores) / max(len(auth_scores), 1)
+
+        count_score = 0.9 if fc.source_count >= 3 else 0.75 if fc.source_count == 2 else 0.5
+
+        confidence = calculate_composite_confidence(
+            authority_score=avg_authority,
+            relevance_score=1.0,
+            freshness_score=1.0,
+            agreement_score=agreement_score,
+            completeness_score=count_score,
+        )
     else:
-        confidence = 0.5
+        if fc.has_contradictions:
+            confidence = 0.4
+        elif fc.source_count >= 3:
+            confidence = 0.9
+        elif fc.source_count == 2:
+            confidence = 0.75
+        else:
+            confidence = 0.5
 
     requires_review = (fc.category in CRITICAL_CATEGORIES or fc.category != "general") and (confidence < CONFIDENCE_THRESHOLD)
 
@@ -169,92 +181,168 @@ def _execute_mcp_tool(tool_name: str, arguments: dict[str, Any]) -> tuple[Any, d
     return res, audit
 
 
+import asyncio
+
 # ---------------------------------------------------
-# MAIN RESEARCH FUNCTION
+# MAIN RESEARCH FUNCTIONS (ASYNC & SYNC)
 # ---------------------------------------------------
 
-def run_research(task: str) -> ResearchResult:
+async def run_research_async(task: str | ResearchTask) -> ResearchResult:
     """
-    Decomposes research task into 2-3 query variants, calls search tools via MCP,
-    merges + deduplicates results, and synthesizes into ResearchResult with confidence tags.
+    Decomposes research task into query variants asynchronously, calls search tools via MCP/provider interface,
+    merges + deduplicates normalized results, and synthesizes into ResearchResult with confidence tags.
     """
+    from services.search_provider import deduplicate_search_results
+    from schemas.research_schema import ResearchTask, SearchResult
+
+    if isinstance(task, ResearchTask):
+        task_str = task.task_name or task.objective or "Research Task"
+        predefined_queries = task.search_queries
+    else:
+        task_str = str(task)
+        predefined_queries = []
+
     # 1. Multi-query decomposition
-    try:
-        decomp_res: QueryVariants = decomp_chain.invoke({"task": task})
-        variants = [v.strip() for v in decomp_res.variants if v.strip()]
-        if not variants:
-            variants = [task]
-    except Exception as exc:
-        logger.warning("[Research Agent] Query decomposition failed (%s); using original task.", exc)
-        variants = [task]
+    variants: list[str] = []
+    if predefined_queries:
+        variants = [q.strip() for q in predefined_queries if q.strip()]
+
+    if not variants:
+        try:
+            decomp_res: QueryVariants = await asyncio.to_thread(decomp_chain.invoke, {"task": task_str})
+            variants = [v.strip() for v in decomp_res.variants if v.strip()]
+            if not variants:
+                variants = [task_str]
+        except Exception as exc:
+            logger.warning("[Research Agent] Query decomposition failed (%s); using original task.", exc)
+            variants = [task_str]
 
     variants = variants[:3]
-    logger.info("[Research Agent] Query variants for task '%s': %s", task, variants)
+    logger.info("[Research Agent] Query variants for task '%s': %s", task_str, variants)
 
-    # 2. Execute MCP calls
+    # 2. Execute MCP calls via transport boundary
     all_tavily_raw: list[dict] = []
     all_google_raw: list[dict] = []
 
     for var in variants:
-        t_res, _ = _execute_mcp_tool("tavily_search", {"query": var, "topic": "general"})
+        t_res, _ = await asyncio.to_thread(_execute_mcp_tool, "tavily_search", {"query": var, "topic": "general"})
         if isinstance(t_res, str):
             try: t_res = json.loads(t_res)
             except Exception: t_res = {}
         if isinstance(t_res, dict): all_tavily_raw.append(t_res)
 
-        g_res, _ = _execute_mcp_tool("serp_search", {"query": var})
+        g_res, _ = await asyncio.to_thread(_execute_mcp_tool, "serp_search", {"query": var})
         if isinstance(g_res, str):
             try: g_res = json.loads(g_res)
             except Exception: g_res = {}
         if isinstance(g_res, dict): all_google_raw.append(g_res)
 
-    # 3. Deduplicate and condense sources
-    sources: list[Source] = []
-    seen_urls: set[str] = set()
+    # 3. Deduplicate and normalize search results via Result Normalization Pipeline
+    from services.result_normalizer import normalize_raw_result, normalize_and_deduplicate_results
 
-    condensed_tavily = []
+    all_raw_items: list[dict] = []
     for t_data in all_tavily_raw:
-        for r in t_data.get("results", [])[:4]:
-            url = r.get("url", "")
-            if url and url in seen_urls: continue
-            if url: seen_urls.add(url)
-            snippet = (r.get("content") or "")[:300]
-            title = r.get("title", "")
-            condensed_tavily.append({"title": title, "url": url, "snippet": snippet})
-            sources.append(Source(title=title, url=url, content=snippet))
+        raw_items = t_data.get("results", [])
+        if isinstance(raw_items, list):
+            for item in raw_items[:4]:
+                if isinstance(item, dict):
+                    all_raw_items.append(item)
 
-    condensed_google = []
     for g_data in all_google_raw:
-        for r in g_data.get("organic_results", [])[:3]:
-            url = r.get("link", "")
-            if url and url in seen_urls: continue
-            if url: seen_urls.add(url)
-            snippet = (r.get("snippet") or "")[:200]
-            title = r.get("title", "")
-            condensed_google.append({"title": title, "url": url, "snippet": snippet})
-            sources.append(Source(title=title, url=url, content=snippet))
+        organic_items = g_data.get("organic_results", [])
+        if isinstance(organic_items, list):
+            for item in organic_items[:3]:
+                if isinstance(item, dict):
+                    all_raw_items.append(item)
 
-    # 4. LLM Synthesis
-    synthesis_chain = research_prompt | structured_synthesis_llm
+    unique_search_results = normalize_and_deduplicate_results(all_raw_items)
+    sources: list[Source] = [sr.source for sr in unique_search_results if sr.source]
 
-    result: ResearchResult = synthesis_chain.invoke({
-        "task": task,
-        "tavily_results": str(condensed_tavily[:8]),
-        "google_results": str(condensed_google[:6]),
-    })
+    condensed_tavily = [
+        {"title": sr.source.title, "url": sr.source.url, "snippet": sr.snippet}
+        for sr in unique_search_results if "serpapi" not in sr.source.url.lower()
+    ]
+    condensed_google = [
+        {"title": sr.source.title, "url": sr.source.url, "snippet": sr.snippet}
+        for sr in unique_search_results if "serpapi" in sr.source.url.lower() or sr not in unique_search_results[:len(condensed_tavily)]
+    ]
+
+    # 4. LLM Synthesis with robust fallback
+    try:
+        synthesis_chain = research_prompt | structured_synthesis_llm
+        result: ResearchResult = await asyncio.to_thread(
+            synthesis_chain.invoke,
+            {
+                "task": task_str,
+                "tavily_results": str(condensed_tavily[:8]),
+                "google_results": str(condensed_google[:6]),
+            }
+        )
+    except Exception as exc:
+        logger.warning("[Research Agent] LLM Synthesis failed (%s); building fallback findings.", exc)
+        fallback_findings = [f"Summary for {task_str}: {sr.snippet[:150]}" for sr in unique_search_results[:4]]
+        if not fallback_findings:
+            fallback_findings = [f"Direct research output for task: {task_str}"]
+        result = ResearchResult(findings=fallback_findings, sources=sources)
 
     result.sources = sources
 
-    # 5. Compute confidence scores for each finding
-    processed_scores = []
-    if result.confidence_scores:
-        for fc in result.confidence_scores:
-            processed_scores.append(compute_finding_confidence(fc))
-    else:
-        # Fallback if LLM didn't return confidence_scores: build basic general tags
-        for f in result.findings:
-            fc = FindingConfidence(finding=f, category="general", source_count=len(sources))
-            processed_scores.append(compute_finding_confidence(fc))
-
+    processed_scores: list[FindingConfidence] = []
+    for fc in result.confidence_scores:
+        fc = compute_finding_confidence(fc, sources)
+        processed_scores.append(fc)
     result.confidence_scores = processed_scores
+
+    # 5. Evidence Extraction Engine Execution
+    from services.evidence_extractor import extract_evidence_claims
+    extracted_claims = extract_evidence_claims(
+        search_results=unique_search_results,
+        provenance=task_str,
+    )
+    logger.info("[Research Agent] Extracted %d evidence claims with anti-hallucination checks.", len(extracted_claims))
+
+    # 6. Cross-Source Claim Verification
+    from services.claim_verifier import verify_claims
+    verified_claims = verify_claims(claims=extracted_claims)
+    logger.info("[Research Agent] Verified %d claims across independent sources.", len(verified_claims))
+
+    # 6. Entity Resolution & Linking
+    from services.entity_resolution import resolve_and_deduplicate_entities
+    from schemas.research_schema import Entity
+
+    candidate_entities: list[Entity] = []
+    for sr in unique_search_results:
+        if sr.source and sr.source.title:
+            cand = Entity(
+                name=sr.source.title,
+                canonical_name=sr.source.title,
+                official_url=sr.source.url,
+                address=sr.source.publisher_domain,
+            )
+            candidate_entities.append(cand)
+
+    if candidate_entities:
+        resolved_entities = resolve_and_deduplicate_entities(candidate_entities)
+        # Link entity IDs back to findings
+        entity_id_list = [e.entity_id for e in resolved_entities]
+        for fc in result.confidence_scores:
+            if hasattr(fc, "entity_ids"):
+                fc.entity_ids = entity_id_list
+
     return result
+
+
+def run_research(task: str | ResearchTask) -> ResearchResult:
+    """Synchronous wrapper for run_research_async maintaining full backward compatibility."""
+    try:
+        loop = asyncio.get_event_loop()
+    except RuntimeError:
+        loop = asyncio.new_event_loop()
+        asyncio.set_event_loop(loop)
+
+    if loop.is_running():
+        import nest_asyncio
+        nest_asyncio.apply()
+        return loop.run_until_complete(run_research_async(task))
+    else:
+        return loop.run_until_complete(run_research_async(task))

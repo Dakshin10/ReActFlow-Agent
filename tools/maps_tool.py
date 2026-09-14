@@ -1,6 +1,6 @@
 from geopy.geocoders import Nominatim
 
-from langchain.tools import tool
+from langchain_core.tools import tool
 
 # ---------------------------------------------------
 # GEOLOCATOR

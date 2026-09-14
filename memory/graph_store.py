@@ -1,13 +1,11 @@
 """
 memory/graph_store.py
 ---------------------
-Lightweight NetworkX-based destination knowledge graph.
+Travel Knowledge Graph store for Vazhikaatti_AI.
+Uses BaseGraphRepository abstraction supporting NetworkX and Neo4j backends.
 
 Nodes: destinations, attractions, transport hubs
 Edges: "near" | "connects_to" | "same_city"
-
-The graph is populated incrementally by research workers (fire-and-forget
-background thread). It is persisted to disk as JSON between sessions.
 
 Public API:
     ingest_findings(findings: list[str]) -> None
@@ -16,20 +14,18 @@ Public API:
 
 from __future__ import annotations
 
-import json
 import logging
-import os
 import threading
 import warnings
-from pathlib import Path
 from typing import Optional
 
-import networkx as nx
 from pydantic import BaseModel, Field
+
+from config.retrieval_config import GRAPH_EXTRACTION_MODEL
+from memory.graph import BaseGraphRepository, get_graph_repository
 
 logger = logging.getLogger(__name__)
 
-from config.retrieval_config import GRAPH_PERSIST_PATH, GRAPH_EXTRACTION_MODEL
 
 # ---------------------------------------------------------------------------
 # Pydantic schema for Groq entity extraction
@@ -56,51 +52,16 @@ class PlaceGraph(BaseModel):
 
 
 # ---------------------------------------------------------------------------
-# Graph manager (singleton)
+# Graph manager (singleton wrapping repository abstraction)
 # ---------------------------------------------------------------------------
 
 class TravelGraphStore:
-    """Thread-safe NetworkX graph with JSON persistence."""
+    """Graph manager wrapping BaseGraphRepository abstraction."""
 
-    _lock = threading.Lock()
-
-    def __init__(self, persist_path: str = GRAPH_PERSIST_PATH):
-        self._path = Path(persist_path)
-        self._graph: nx.DiGraph = nx.DiGraph()
-        self._load()
-
+    def __init__(self, repository: Optional[BaseGraphRepository] = None):
+        self.repo: BaseGraphRepository = repository or get_graph_repository()
         # Lazy-loaded Groq extraction chain
         self._extractor: Optional[object] = None
-
-    # ------------------------------------------------------------------
-    # Persistence
-    # ------------------------------------------------------------------
-
-    def _load(self) -> None:
-        """Load graph from JSON if it exists."""
-        if self._path.exists():
-            try:
-                with self._path.open("r", encoding="utf-8") as f:
-                    data = json.load(f)
-                self._graph = nx.node_link_graph(data, directed=True, multigraph=False)
-                logger.info(
-                    "[graph_store] Loaded graph: %d nodes, %d edges",
-                    self._graph.number_of_nodes(),
-                    self._graph.number_of_edges(),
-                )
-            except Exception as exc:
-                warnings.warn(f"[graph_store] Could not load graph ({exc}); starting fresh.")
-                self._graph = nx.DiGraph()
-
-    def _save(self) -> None:
-        """Persist graph to JSON (called within lock)."""
-        try:
-            self._path.parent.mkdir(parents=True, exist_ok=True)
-            data = nx.node_link_data(self._graph, edges="links")
-            with self._path.open("w", encoding="utf-8") as f:
-                json.dump(data, f, indent=2)
-        except Exception as exc:
-            warnings.warn(f"[graph_store] Could not persist graph: {exc}")
 
     # ------------------------------------------------------------------
     # Groq extraction chain (lazy-loaded)
@@ -145,34 +106,35 @@ Be concise. IMPORTANT: relation field must be exactly one of: near, connects_to,
             return None
 
     # ------------------------------------------------------------------
-    # Graph operations
+    # Graph operations via repository
     # ------------------------------------------------------------------
 
     def _merge_place_graph(self, place_graph: PlaceGraph) -> None:
-        """Add extracted entities and relationships to the NetworkX graph."""
-        with self._lock:
-            for entity in place_graph.entities:
-                node = entity.strip().lower()
-                if node and not self._graph.has_node(node):
-                    self._graph.add_node(node, label=entity.strip())
+        """Ingest extracted entities and relationships using graph repository batch ingest."""
+        entities = [
+            {
+                "entity_id": entity.strip().lower(),
+                "label": entity.strip(),
+                "properties": {"name": entity.strip()},
+            }
+            for entity in place_graph.entities
+            if entity.strip()
+        ]
 
-            for rel in place_graph.relationships:
-                src = rel.source.strip().lower()
-                tgt = rel.target.strip().lower()
-                rtype = rel.relation.strip().lower()
-                if src and tgt and rtype in ("near", "connects_to", "same_city"):
-                    if not self._graph.has_node(src):
-                        self._graph.add_node(src, label=rel.source.strip())
-                    if not self._graph.has_node(tgt):
-                        self._graph.add_node(tgt, label=rel.target.strip())
-                    # Undirected semantics — add both directions
-                    self._graph.add_edge(src, tgt, relation=rtype)
-                    self._graph.add_edge(tgt, src, relation=rtype)
+        relationships = [
+            {
+                "source": rel.source.strip(),
+                "target": rel.target.strip(),
+                "relation": rel.relation.strip().lower(),
+            }
+            for rel in place_graph.relationships
+            if rel.source.strip() and rel.target.strip() and rel.relation.strip().lower() in ("near", "connects_to", "same_city")
+        ]
 
-            self._save()
+        self.repo.batch_ingest(entities=entities, relationships=relationships)
 
     def _extract_and_merge(self, text: str) -> None:
-        """Run Groq extraction and merge into graph (called in background thread)."""
+        """Run Groq extraction and merge into graph repository."""
         extractor = self._get_extractor()
         if extractor is None:
             return
@@ -195,10 +157,7 @@ Be concise. IMPORTANT: relation field must be exactly one of: near, connects_to,
     def ingest_findings(self, findings: list[str]) -> None:
         """
         Incrementally populate the graph from a list of research finding strings.
-        Runs in a background daemon thread — does NOT block the research node.
-
-        Args:
-            findings: List of bullet-point finding strings from ResearchResult.
+        Runs in a background daemon thread — does NOT block research execution.
         """
         if not findings:
             return
@@ -217,40 +176,14 @@ Be concise. IMPORTANT: relation field must be exactly one of: near, connects_to,
         max_hops: int = 2,
     ) -> list[str]:
         """
-        Return all node labels reachable from `start_entity` within `max_hops`
-        edges. Useful for proximity/relationship queries like
-        "what's near X that also fits Y's budget".
-
-        Args:
-            start_entity: Starting destination/place name (case-insensitive).
-            max_hops:     Maximum graph traversal depth (default 2).
-
-        Returns:
-            List of reachable entity labels (strings), excluding the start node.
+        Return all node labels reachable from `start_entity` within `max_hops` depth.
+        Delegates directly to repository abstraction.
         """
-        start = start_entity.strip().lower()
-        if start not in self._graph:
-            logger.debug("[graph_store] Entity '%s' not in graph.", start)
-            return []
-
-        reachable = set()
-        with self._lock:
-            try:
-                # BFS up to max_hops
-                for node in nx.single_source_shortest_path_length(
-                    self._graph, start, cutoff=max_hops
-                ):
-                    if node != start:
-                        label = self._graph.nodes[node].get("label", node)
-                        reachable.add(label)
-            except nx.NetworkXError as exc:
-                logger.warning("[graph_store] Multi-hop query failed: %s", exc)
-
-        return sorted(reachable)
+        return self.repo.multi_hop_query(start_entity=start_entity, max_hops=max_hops)
 
 
 # ---------------------------------------------------------------------------
-# Module-level singleton
+# Singleton graph store
 # ---------------------------------------------------------------------------
 
 graph_store = TravelGraphStore()

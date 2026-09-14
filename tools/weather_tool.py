@@ -16,7 +16,7 @@ from typing import Any
 
 import httpx
 from dotenv import load_dotenv
-from langchain.tools import tool
+from langchain_core.tools import tool
 
 from tools.supplier_fallback import execute_with_fallback
 

@@ -195,8 +195,8 @@ class TestReplanCapEnforced:
         # Merge the result into the state to simulate state update
         merged = {**state, **result}
         route = replan_router(merged)
-        assert route == "itinerary", (
-            f"Expected route 'itinerary' when replan cap is used, got '{route}'"
+        assert route == "itinerary_gen", (
+            f"Expected route 'itinerary_gen' when replan cap is used, got '{route}'"
         )
 
     def test_replan_triggers_first_time(self):
@@ -253,7 +253,7 @@ class TestReplanCapEnforced:
 
         merged = {**state, **result}
         route = replan_router(merged)
-        assert route == "itinerary"
+        assert route == "itinerary_gen"
 
 
 # ===========================================================================

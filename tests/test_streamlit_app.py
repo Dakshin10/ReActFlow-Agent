@@ -1,14 +1,12 @@
 import pytest
-from streamlit_app import (
+from app import (
     make_pipeline_html,
     make_status_notice,
     make_profile_html,
     make_memories_html,
     make_research_html,
     make_hitl_review_html,
-    make_workspace_html,
     make_notes_html,
-    init_session_state,
 )
 
 def test_make_pipeline_html():

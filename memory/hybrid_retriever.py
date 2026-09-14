@@ -26,6 +26,7 @@ from datetime import datetime, timezone
 from typing import Any, Optional
 
 from langchain_core.documents import Document
+from pydantic import BaseModel, Field
 
 from config.retrieval_config import (
     HYBRID_TOP_N,
@@ -187,6 +188,48 @@ def _apply_decay(docs: list[Document], scores: list[float], lam: float = LAMBDA_
 
 
 # ---------------------------------------------------------------------------
+# Agentic RAG Models & Structured Output
+# ---------------------------------------------------------------------------
+
+class RetrievedChunk(BaseModel):
+    document_id: str
+    chunk_id: str
+    content: str
+    score: float
+    dense_score: float = 0.0
+    sparse_score: float = 0.0
+    rrf_score: float = 0.0
+    rerank_score: float = 0.0
+    freshness_score: float = 1.0
+    final_score: float = 0.0
+    source: str = "vector_store"
+    source_type: str = "chroma_db"
+    source_date: Optional[str] = None
+    retrieved_at: str = Field(default_factory=lambda: datetime.now(tz=timezone.utc).isoformat())
+    metadata: dict[str, Any] = Field(default_factory=dict)
+
+
+class RetrievalDiagnostics(BaseModel):
+    dense_candidates_count: int = 0
+    bm25_candidates_count: int = 0
+    fused_candidates_count: int = 0
+    reranked_count: int = 0
+    filtered_count: int = 0
+    latency_ms: float = 0.0
+    strategy: str = "hybrid"
+    warnings: list[str] = Field(default_factory=list)
+
+
+class AgenticRetrievalResult(BaseModel):
+    query: str
+    task_id: Optional[str] = None
+    chunks: list[RetrievedChunk] = Field(default_factory=list)
+    diagnostics: RetrievalDiagnostics = Field(default_factory=RetrievalDiagnostics)
+    total_found: int = 0
+    executed_strategy: str = "hybrid"
+
+
+# ---------------------------------------------------------------------------
 # Core hybrid pipeline
 # ---------------------------------------------------------------------------
 
@@ -252,6 +295,208 @@ def _hybrid_retrieve_internal(
     # Sort by final score descending, return top-k
     docs_with_scores.sort(key=lambda x: x[1], reverse=True)
     return [doc for doc, _ in docs_with_scores[:k]]
+
+
+def agentic_hybrid_retrieve(
+    task_or_query: Any = None,
+    query: str = "",
+    top_k: int = RERANK_TOP_K,
+    lane: str = "semantic",
+    strategy: str = "hybrid",
+    metadata_filter: dict[str, Any] | None = None,
+    source_type_filter: list[str] | None = None,
+    required_freshness: str = "any",
+    min_score: float = 0.0,
+) -> AgenticRetrievalResult:
+    """
+    Agentic RAG hybrid retrieval returning structured AgenticRetrievalResult with 15 chunk attributes.
+    Supports RetrievalTask input, configurable strategies, metadata/source filtering, min_score threshold,
+    diagnostics, and provenance tracking.
+    """
+    import time
+    from schemas.state import RetrievalTask
+
+    t0 = time.time()
+    task_id = None
+    input_item = query if query else task_or_query
+    if isinstance(input_item, RetrievalTask):
+        query_text = input_item.query or getattr(input_item, "question", "") or getattr(input_item, "description", "")
+        task_id = input_item.task_id
+        top_k = getattr(input_item, "max_results", top_k) or top_k
+    elif isinstance(input_item, dict):
+        query_text = input_item.get("query") or input_item.get("question") or ""
+        task_id = input_item.get("task_id")
+    else:
+        query_text = str(input_item or "")
+    diagnostics = RetrievalDiagnostics(strategy=strategy)
+
+    # Distributed Cache Check
+    try:
+        from services.cache import rag_cache, CacheKeyGenerator, CachePolicyManager
+        policy = CachePolicyManager()
+        if policy.is_safe_to_cache(query_text, required_freshness, namespace="hybrid"):
+            key = CacheKeyGenerator.generate_key(
+                namespace="hybrid",
+                query=query_text,
+                retrieval_strategy=strategy,
+                filters=metadata_filter,
+                top_k=top_k,
+                freshness_requirements=required_freshness,
+            )
+            cached = rag_cache._fallback_store.get(key)
+            if cached:
+                return AgenticRetrievalResult(**cached)
+    except Exception:
+        pass
+
+    try:
+        store = get_lane(lane)
+        dense_pairs = store.similarity_search_with_score(query_text, k=HYBRID_TOP_N)
+        dense_ranked = sorted(dense_pairs, key=lambda x: x[1])
+        diagnostics.dense_candidates_count = len(dense_ranked)
+    except Exception as exc:
+        diagnostics.warnings.append(f"Dense search failed: {exc}")
+        dense_ranked = []
+
+    try:
+        _ids, all_docs, bm25 = _get_bm25(lane)
+        bm25_scores = bm25.get_scores(query_text.lower().split()).tolist()
+        bm25_pairs = sorted(zip(all_docs, bm25_scores), key=lambda x: x[1], reverse=True)[:HYBRID_TOP_N]
+        diagnostics.bm25_candidates_count = len(bm25_pairs)
+    except Exception as exc:
+        diagnostics.warnings.append(f"BM25 search failed: {exc}")
+        bm25_pairs = []
+
+    # Strategy execution
+    if strategy == "dense_only" or not bm25_pairs:
+        candidates = [doc for doc, _ in dense_ranked[:HYBRID_TOP_N]]
+    elif strategy == "bm25_only":
+        candidates = [doc for doc, _ in bm25_pairs[:HYBRID_TOP_N]]
+    else:
+        candidates = _rrf_fuse(dense_ranked, bm25_pairs, k=RRF_K, top_n=HYBRID_TOP_N)
+
+    diagnostics.fused_candidates_count = len(candidates)
+
+    if not candidates:
+        diagnostics.latency_ms = (time.time() - t0) * 1000.0
+        return AgenticRetrievalResult(
+            query=query_text,
+            task_id=task_id,
+            chunks=[],
+            diagnostics=diagnostics,
+            total_found=0,
+            executed_strategy=strategy,
+        )
+
+    # Reranking
+    ce = _get_cross_encoder()
+    if ce is not None:
+        try:
+            pairs = [(query_text, doc.page_content) for doc in candidates]
+            ce_scores = ce.predict(pairs).tolist()
+        except Exception as exc:
+            diagnostics.warnings.append(f"Cross-encoder failed: {exc}")
+            ce_scores = list(range(len(candidates), 0, -1))
+    else:
+        ce_scores = list(range(len(candidates), 0, -1))
+
+    diagnostics.reranked_count = len(ce_scores)
+
+    # Build RetrievedChunk models with all 15 fields
+    now_iso = datetime.now(tz=timezone.utc).isoformat()
+    chunks: list[RetrievedChunk] = []
+
+    import hashlib
+    for i, (doc, rerank_sc) in enumerate(zip(candidates, ce_scores)):
+        content = doc.page_content
+        meta = doc.metadata or {}
+        doc_id = str(meta.get("document_id") or meta.get("source_id") or f"doc-{i+1}")
+        chunk_id = str(meta.get("chunk_id") or f"chk-{hashlib.md5(content.encode()).hexdigest()[:8]}")
+
+        dense_sc = 1.0 / (1.0 + (dense_ranked[i][1] if i < len(dense_ranked) else 1.0))
+        sparse_sc = float(bm25_pairs[i][1]) if i < len(bm25_pairs) else 0.0
+        rrf_sc = 1.0 / (RRF_K + i + 1)
+        fresh_sc = math.exp(-LAMBDA_DECAY * _age_days(doc)) if lane == "semantic" else 1.0
+        final_sc = round(rerank_sc * fresh_sc, 4)
+
+        # Filtering
+        if final_sc < min_score:
+            continue
+
+        if metadata_filter:
+            mismatch = False
+            for fk, fv in metadata_filter.items():
+                if meta.get(fk) != fv:
+                    mismatch = True
+                    break
+            if mismatch:
+                continue
+
+        src_type = str(meta.get("source_type") or meta.get("lane") or "vector_store")
+        if source_type_filter and src_type not in source_type_filter:
+            continue
+
+        chunk = RetrievedChunk(
+            document_id=doc_id,
+            chunk_id=chunk_id,
+            content=content,
+            score=final_sc,
+            dense_score=round(dense_sc, 4),
+            sparse_score=round(sparse_sc, 4),
+            rrf_score=round(rrf_sc, 4),
+            rerank_score=round(float(rerank_sc), 4),
+            freshness_score=round(fresh_sc, 4),
+            final_score=final_sc,
+            source=str(meta.get("source") or meta.get("url") or "chroma_vector_db"),
+            source_type=src_type,
+            source_date=meta.get("source_date"),
+            retrieved_at=meta.get("retrieved_at") or now_iso,
+            metadata=meta,
+        )
+        chunks.append(chunk)
+
+    # Deduplicate by content prefix
+    seen_content = set()
+    deduped_chunks = []
+    for c in chunks:
+        key = c.content[:200].strip()
+        if key not in seen_content:
+            seen_content.add(key)
+            deduped_chunks.append(c)
+
+    deduped_chunks.sort(key=lambda x: x.final_score, reverse=True)
+    final_chunks = deduped_chunks[:top_k]
+
+    diagnostics.filtered_count = len(final_chunks)
+    diagnostics.latency_ms = round((time.time() - t0) * 1000.0, 2)
+
+    res = AgenticRetrievalResult(
+        query=query_text,
+        task_id=task_id,
+        chunks=final_chunks,
+        diagnostics=diagnostics,
+        total_found=len(final_chunks),
+        executed_strategy=strategy,
+    )
+
+    try:
+        from services.cache import rag_cache, CacheKeyGenerator, CachePolicyManager
+        policy = CachePolicyManager()
+        ttl = policy.get_ttl_seconds("hybrid", query_text, required_freshness)
+        if ttl > 0:
+            key = CacheKeyGenerator.generate_key(
+                namespace="hybrid",
+                query=query_text,
+                retrieval_strategy=strategy,
+                filters=metadata_filter,
+                top_k=top_k,
+                freshness_requirements=required_freshness,
+            )
+            rag_cache._fallback_store.set(key, res.model_dump() if hasattr(res, "model_dump") else res.dict(), ttl=ttl)
+    except Exception:
+        pass
+
+    return res
 
 
 # ---------------------------------------------------------------------------
@@ -380,4 +625,5 @@ def filter_activities(
     # Sort candidates by soft boost descending
     scored_items.sort(key=lambda x: x[1], reverse=True)
     return [item for item, _ in scored_items]
+
 

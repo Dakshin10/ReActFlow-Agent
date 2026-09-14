@@ -2,6 +2,192 @@
   "directed": true,
   "multigraph": false,
   "graph": {},
-  "nodes": [],
-  "links": []
+  "nodes": [
+    {
+      "label": "Senso-ji Temple Overview",
+      "destination": "Tokyo",
+      "type": "attraction",
+      "id": "tokyo_attraction_senso_ji_temple_overview"
+    },
+    {
+      "label": "Senso-ji",
+      "destination": "Tokyo",
+      "type": "attraction",
+      "id": "tokyo_attraction_senso_ji"
+    },
+    {
+      "label": "Tokyo's",
+      "destination": "Tokyo",
+      "type": "attraction",
+      "id": "tokyo_attraction_tokyo_s"
+    },
+    {
+      "label": "Asakusa",
+      "destination": "Tokyo",
+      "type": "attraction",
+      "id": "tokyo_attraction_asakusa"
+    },
+    {
+      "label": "The Tokyo Metro Ginza",
+      "destination": "Tokyo",
+      "type": "attraction",
+      "id": "tokyo_attraction_the_tokyo_metro_ginza"
+    },
+    {
+      "label": "Line",
+      "destination": "Tokyo",
+      "type": "transport_hub",
+      "id": "tokyo_transport_hub_line"
+    },
+    {
+      "label": "Tokyo Food Guide",
+      "destination": "Tokyo",
+      "type": "attraction",
+      "id": "tokyo_attraction_tokyo_food_guide"
+    },
+    {
+      "label": "Tsukiji Outer Market",
+      "destination": "Tokyo",
+      "type": "attraction",
+      "id": "tokyo_attraction_tsukiji_outer_market"
+    },
+    {
+      "label": "Prices",
+      "destination": "Tokyo",
+      "type": "attraction",
+      "id": "tokyo_attraction_prices"
+    },
+    {
+      "label": "Tokyo",
+      "id": "tokyo"
+    },
+    {
+      "label": "Senso-ji Temple Overview",
+      "id": "senso-ji temple overview"
+    },
+    {
+      "label": "Senso-ji",
+      "id": "senso-ji"
+    },
+    {
+      "label": "Tokyo's",
+      "id": "tokyo's"
+    },
+    {
+      "label": "Asakusa",
+      "id": "asakusa"
+    },
+    {
+      "label": "The Tokyo Metro Ginza",
+      "id": "the tokyo metro ginza"
+    },
+    {
+      "label": "Line",
+      "id": "line"
+    },
+    {
+      "label": "Tokyo Food Guide",
+      "id": "tokyo food guide"
+    },
+    {
+      "label": "Tsukiji Outer Market",
+      "id": "tsukiji outer market"
+    },
+    {
+      "label": "Prices",
+      "id": "prices"
+    }
+  ],
+  "links": [
+    {
+      "relation": "near",
+      "source": "tokyo",
+      "target": "senso-ji temple overview"
+    },
+    {
+      "relation": "near",
+      "source": "tokyo",
+      "target": "senso-ji"
+    },
+    {
+      "relation": "near",
+      "source": "tokyo",
+      "target": "tokyo's"
+    },
+    {
+      "relation": "near",
+      "source": "tokyo",
+      "target": "asakusa"
+    },
+    {
+      "relation": "near",
+      "source": "tokyo",
+      "target": "the tokyo metro ginza"
+    },
+    {
+      "relation": "connects_to",
+      "source": "tokyo",
+      "target": "line"
+    },
+    {
+      "relation": "near",
+      "source": "tokyo",
+      "target": "tokyo food guide"
+    },
+    {
+      "relation": "near",
+      "source": "tokyo",
+      "target": "tsukiji outer market"
+    },
+    {
+      "relation": "near",
+      "source": "tokyo",
+      "target": "prices"
+    },
+    {
+      "relation": "near",
+      "source": "senso-ji temple overview",
+      "target": "tokyo"
+    },
+    {
+      "relation": "near",
+      "source": "senso-ji",
+      "target": "tokyo"
+    },
+    {
+      "relation": "near",
+      "source": "tokyo's",
+      "target": "tokyo"
+    },
+    {
+      "relation": "near",
+      "source": "asakusa",
+      "target": "tokyo"
+    },
+    {
+      "relation": "near",
+      "source": "the tokyo metro ginza",
+      "target": "tokyo"
+    },
+    {
+      "relation": "connects_to",
+      "source": "line",
+      "target": "tokyo"
+    },
+    {
+      "relation": "near",
+      "source": "tokyo food guide",
+      "target": "tokyo"
+    },
+    {
+      "relation": "near",
+      "source": "tsukiji outer market",
+      "target": "tokyo"
+    },
+    {
+      "relation": "near",
+      "source": "prices",
+      "target": "tokyo"
+    }
+  ]
 }

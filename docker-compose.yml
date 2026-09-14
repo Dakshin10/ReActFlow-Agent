@@ -2,33 +2,59 @@ version: '3.8'
 
 services:
   # ----------------------------------------------------------------------------
-  # Main Streamlit Autonomous Travel Agent App
+  # 1. Next.js 16 Production Frontend Application
   # ----------------------------------------------------------------------------
-  vazhikaatti-app:
+  vazhikaatti-frontend:
     build:
-      context: .
+      context: ./frontend
       dockerfile: Dockerfile
-    container_name: vazhikaatti-app
+    container_name: vazhikaatti-frontend
     ports:
-      - "7860:7860"
-    env_file:
-      - .env
+      - "3000:3000"
     environment:
-      - STREAMLIT_SERVER_PORT=7860
-      - STREAMLIT_SERVER_ADDRESS=0.0.0.0
-      - MCP_SERVER_URL=http://vazhikaatti-mcp:8765/mcp
+      - NODE_ENV=production
+      - NEXT_PUBLIC_API_BASE_URL=http://vazhikaatti-backend:8000
     depends_on:
-      vazhikaatti-mcp:
+      vazhikaatti-backend:
         condition: service_healthy
     restart: unless-stopped
     healthcheck:
-      test: ["CMD", "curl", "-f", "http://localhost:7860/_stcore/health"]
+      test: ["CMD", "wget", "--no-verbose", "--tries=1", "--spider", "http://localhost:3000/"]
       interval: 30s
       timeout: 5s
       retries: 3
 
   # ----------------------------------------------------------------------------
-  # MCP (Model Context Protocol) Server (HTTP Streamable Transport)
+  # 2. Python FastAPI Backend & Multi-Agent Intelligence Server
+  # ----------------------------------------------------------------------------
+  vazhikaatti-backend:
+    build:
+      context: .
+      dockerfile: Dockerfile
+    container_name: vazhikaatti-backend
+    ports:
+      - "8000:8000"
+    env_file:
+      - .env
+    environment:
+      - API_HOST=0.0.0.0
+      - API_PORT=8000
+      - MCP_SERVER_URL=http://vazhikaatti-mcp:8765/mcp
+    volumes:
+      - vazhikaatti-data:/app/data
+      - vazhikaatti-logs:/app/logs
+    depends_on:
+      vazhikaatti-mcp:
+        condition: service_healthy
+    restart: unless-stopped
+    healthcheck:
+      test: ["CMD", "curl", "-f", "http://localhost:8000/"]
+      interval: 20s
+      timeout: 5s
+      retries: 3
+
+  # ----------------------------------------------------------------------------
+  # 3. Model Context Protocol (MCP) Server
   # ----------------------------------------------------------------------------
   vazhikaatti-mcp:
     build:
@@ -49,18 +75,6 @@ services:
       timeout: 5s
       retries: 3
 
-  # ----------------------------------------------------------------------------
-  # Cloudflare Tunnel Connector (External Ingress without Opening Public Ports)
-  # ----------------------------------------------------------------------------
-  cloudflared:
-    image: cloudflare/cloudflared:latest
-    container_name: vazhikaatti-tunnel
-    restart: unless-stopped
-    command: tunnel --no-autoupdate run
-    environment:
-      - TUNNEL_TOKEN=${TUNNEL_TOKEN:-}
-    volumes:
-      - ./cloudflare:/etc/cloudflared
-    depends_on:
-      - vazhikaatti-app
-      - vazhikaatti-mcp
+volumes:
+  vazhikaatti-data:
+  vazhikaatti-logs:

@@ -125,7 +125,7 @@ graph TD
         FastMCPServer --> WeatherTool[OpenWeatherMap / WeatherAPI]
         FastMCPServer --> IndiaPricing[🇮🇳 India Transport & Rail Engine]
         FastMCPServer --> SupplierFallback[🛡️ Multi-Supplier Circuit Breaker]
-        ParallelSend --> GraphRAG[🕸️ NetworkX Multi-Hop Graph RAG]
+        ParallelSend -.->|Optional Enrichment| GraphRAG[🕸️ NetworkX Multi-Hop Graph RAG]
     end
 
     subgraph SafetyAndReplanPhase["Phase 3: HITL Safety & Scope Replan"]

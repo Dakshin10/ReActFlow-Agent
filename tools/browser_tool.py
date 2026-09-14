@@ -13,7 +13,7 @@ Do not use in new workflows. Retained only for legacy reference.
 import warnings
 import requests
 from bs4 import BeautifulSoup
-from langchain.tools import tool
+from langchain_core.tools import tool
 
 warnings.warn(
     "tools.browser_tool is deprecated. Use MCP search tools instead.",

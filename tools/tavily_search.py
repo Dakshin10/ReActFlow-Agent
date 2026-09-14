@@ -1,6 +1,6 @@
 from langchain_tavily import TavilySearch
 
-from langchain.tools import tool
+from langchain_core.tools import tool
 
 # ---------------------------------------------------
 # TAVILY TOOL

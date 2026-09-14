@@ -64,7 +64,7 @@ def test_standalone_tools():
         print(f"❌ Translator Tool Failed: {exc}")
 
 
-def test_agent_workflow_query(query: str, thread_id: str = None):
+def run_agent_workflow_query(query: str = "Plan a budget trip to Goa", thread_id: str = None):
     thread_id = thread_id or str(uuid.uuid4())
     print(f"\n--- 2. Testing LangGraph Workflow for Query: '{query}' ---")
     config = {"configurable": {"thread_id": thread_id}}
@@ -118,11 +118,11 @@ if __name__ == "__main__":
 
     # Test Query 1 (Complete constraints to bypass interrupt and test full multi-agent loop)
     q1 = "Plan a 4-day budget trip to Tokyo Japan starting 2026-10-01 for 1 traveler with a budget of $1500."
-    success1, res1 = test_agent_workflow_query(q1)
+    success1, res1 = run_agent_workflow_query(q1)
 
     # Test Query 2
     q2 = "Plan a 3-day heritage tour to Jaipur from Delhi departing 2026-11-10 for 2 adults with a budget of 25000 INR and vegetarian food options."
-    success2, res2 = test_agent_workflow_query(q2)
+    success2, res2 = run_agent_workflow_query(q2)
 
     print("\n=====================================================")
     print(f" TEST RUN SUMMARY: Query 1 = {'PASS' if success1 else 'FAIL'}, Query 2 = {'PASS' if success2 else 'FAIL'}")

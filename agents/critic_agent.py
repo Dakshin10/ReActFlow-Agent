@@ -2,7 +2,7 @@ from dotenv import load_dotenv
 
 load_dotenv()
 
-from langchain_groq import ChatGroq
+from config.model_provider import get_llm
 from langchain_core.prompts import ChatPromptTemplate
 
 from pydantic import BaseModel, Field
@@ -40,11 +40,7 @@ class CriticDecision(BaseModel):
 # LLM — 70b for nuanced profile-vs-itinerary comparison
 # ---------------------------------------------------
 
-llm = ChatGroq(
-    model="llama-3.3-70b-versatile",
-    temperature=0,
-    max_retries=6,
-)
+llm = get_llm(model_name="llama-3.1-8b-instant", temperature=0)
 
 # ---------------------------------------------------
 # STRUCTURED OUTPUT
